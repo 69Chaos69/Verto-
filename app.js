@@ -864,6 +864,7 @@ class InventoryApp {
       id: this.generateId(),
       productId: product.id,
       productName: product.name,
+      productCategory: product.category,
       quantity: qty,
       unitPrice: product.sellPrice,
       costPrice: product.costPrice,
@@ -1701,27 +1702,43 @@ class InventoryApp {
   executeRefund() {
     if (!this.refundTargetId) return;
 
-    const saleIndex = this.sales.findIndex(s => s.id === this.refundTargetId);
-    if (saleIndex === -1) return;
+    const sale = this.sales.find(s => s.id === this.refundTargetId);
+    if (!sale || sale.status === 'refunded') return;
 
-    const sale = this.sales[saleIndex];
-    sale.status = 'refunded';
-    sale.refundedAt = new Date().toISOString();
-
-    const returnStock = document.getElementById('refund-return-stock')?.checked;
+    const returnStock = document.getElementById('refund-return-stock').checked;
+    const now = new Date().toISOString();
     if (returnStock) {
-      const productIndex = this.products.findIndex(p => p.id === sale.productId);
-      if (productIndex !== -1) {
-        this.products[productIndex].quantity += sale.quantity;
-        this.products[productIndex].updatedAt = new Date().toISOString();
+      const quantity = Number(sale.quantity);
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+        return this.showToast('Quantidade da venda inválida para devolução.', 'error');
       }
+      let product = this.products.find(p => String(p.id) === String(sale.productId));
+      if (!product) {
+        product = {
+          id: sale.productId || this.generateId(),
+          code: this.generateCode(),
+          name: sale.productName,
+          category: sale.productCategory || 'Outros Digitais',
+          quantity: 0, minStock: 0,
+          costPrice: sale.costPrice, sellPrice: sale.unitPrice, taxRate: sale.fee || 0,
+          accessData: sale.accessData || '', description: '',
+          createdAt: now, investmentEvents: []
+        };
+        this.products.push(product);
+        sale.productId = product.id;
+      }
+      product.quantity = Number(product.quantity) + quantity;
+      product.updatedAt = now;
     }
+    sale.status = 'refunded';
+    sale.refundedAt = now;
+    sale.stockReturned = returnStock;
 
     this.refundTargetId = null;
     this.saveData();
     this.closeModal('refund-modal');
     this.renderCurrentSection();
-    this.showToast('Venda reembolsada com sucesso.', 'success');
+    this.showToast(returnStock ? 'Venda reembolsada e quantidade devolvida ao estoque.' : 'Venda reembolsada sem devolução ao estoque.', 'success');
   }
 
   closeModal(modalId) {
