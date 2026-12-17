@@ -1967,7 +1967,7 @@ class InventoryApp {
       <div class="report-line"><span>Perdas de estoque</span><strong>− ${this.formatCurrency(stockLosses)}</strong></div>
       <div class="report-line"><span>Perdas de itens alugáveis</span><strong>− ${this.formatCurrency(rentalLossValue)}</strong></div>
       <div class="report-line"><span>Dívidas marcadas como não pagas</span><strong>− ${this.formatCurrency(unpaid)}</strong></div>
-      <div class="report-line report-final"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
+      <div class="report-line report-final${netProfit < 0 ? ' negative' : ''}"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
 
     document.getElementById('report-stock-purchases').textContent = this.formatCurrency(stockInvestment);
     document.getElementById('report-rental-investment').textContent = this.formatCurrency(rentalInvestment);

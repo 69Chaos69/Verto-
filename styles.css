@@ -1402,6 +1402,7 @@ input[type="date"] {
 .report-line strong { color: var(--text-main); white-space: nowrap; }
 .report-line.report-final { border: 0; padding: 12px 0 0; font-size: 1.05rem; font-weight: 700; color: var(--text-main); }
 .report-line.report-final strong { color: var(--accent-emerald); }
+.report-line.report-final.negative strong { color: var(--accent-rose); }
 
 #loan-status-filter {
   display: flex;
