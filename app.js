@@ -295,6 +295,17 @@ class InventoryApp {
         if (payBtn) this.openLoanPaymentModal(payBtn.dataset.id);
         if (increaseBtn) this.openLoanIncreaseModal(increaseBtn.dataset.id);
         if (deleteBtn) this.deleteLoan(deleteBtn.dataset.id);
+        const unpaidBtn = e.target.closest('.btn-mark-loan-uncollectible');
+        if (unpaidBtn) {
+          const loan = this.loans.find(item => item.id === unpaidBtn.dataset.id);
+          if (loan && confirm(`Marcar a dívida de ${loan.borrower} como não paga? O saldo ficará registrado como não recuperado.`)) {
+            loan.status = 'uncollectible';
+            loan.uncollectibleAt = new Date().toISOString();
+            this.saveData();
+            this.renderLoansTable();
+            this.showToast('Dívida marcada como não paga.', 'warning');
+          }
+        }
       });
     }
 
@@ -898,6 +909,19 @@ class InventoryApp {
     const elProjectedProfit = document.getElementById('stat-projected-profit');
     if (elProjectedProfit) this.animateCurrency(elProjectedProfit, projectedProfit);
 
+    const monthlyInvestment = this.products.reduce((total, product) => total + (product.investmentEvents || [])
+      .filter(event => {
+        const date = new Date(event.date);
+        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+      })
+      .reduce((sum, event) => sum + (parseFloat(event.quantity) || 0) * (parseFloat(event.unitCost) || 0), 0), 0)
+      + this.rentalProducts.filter(product => {
+        const date = new Date(product.createdAt);
+        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+      }).reduce((sum, product) => sum + (parseFloat(product.investment) || 0), 0);
+    const elMonthlyInvestment = document.getElementById('stat-monthly-investment');
+    if (elMonthlyInvestment) this.animateCurrency(elMonthlyInvestment, monthlyInvestment);
+
     // Update profit icon color
     const profitIcon = document.getElementById('profit-icon-wrapper');
     if (profitIcon) {
@@ -1254,9 +1278,12 @@ class InventoryApp {
       // Update
       const index = this.products.findIndex(p => p.id === id);
       if (index !== -1) {
+        const previous = this.products[index];
+        const addedQuantity = Math.max(0, quantity - (parseInt(previous.quantity) || 0));
         this.products[index] = {
           ...this.products[index],
           name, category, quantity, minStock, costPrice, sellPrice, taxRate, description, accessData,
+          investmentEvents: [...(previous.investmentEvents || []), ...(addedQuantity > 0 && costPrice > 0 ? [{ date: now, quantity: addedQuantity, unitCost: costPrice }] : [])],
           updatedAt: now
         };
         this.showToast('Produto atualizado com sucesso!', 'success');
@@ -1268,6 +1295,7 @@ class InventoryApp {
         code: this.generateCode(),
         name, category, quantity, minStock, costPrice, sellPrice, taxRate, description, accessData,
         createdAt: now,
+        investmentEvents: quantity > 0 && costPrice > 0 ? [{ date: now, quantity, unitCost: costPrice }] : [],
         updatedAt: now
       });
       this.showToast('Produto adicionado com sucesso!', 'success');
@@ -1851,7 +1879,23 @@ class InventoryApp {
       totalFees += s.feeAmount || (s.total * ((s.fee || 0) / 100));
     });
 
-    const netProfit = totalRevenue - totalCost - totalFees;
+    const inPeriod = date => {
+      if (!date) return false;
+      const value = new Date(date);
+      return value >= startDate && value <= endDate;
+    };
+    const rentalRevenue = this.rentals.filter(r => inPeriod(r.startDate) && r.status !== 'lost')
+      .reduce((sum, r) => sum + (parseFloat(r.totalCharged) || 0), 0);
+    const stockInvestment = this.products.reduce((sum, p) => sum + (p.investmentEvents || [])
+      .filter(event => inPeriod(event.date))
+      .reduce((subtotal, event) => subtotal + (parseFloat(event.quantity) || 0) * (parseFloat(event.unitCost) || 0), 0), 0);
+    const rentalInvestment = this.rentalProducts.filter(p => inPeriod(p.createdAt))
+      .reduce((sum, p) => sum + (parseFloat(p.investment) || 0), 0);
+    const investments = stockInvestment + rentalInvestment;
+    const unpaid = this.loans.filter(l => l.status === 'uncollectible' && inPeriod(l.uncollectibleAt))
+      .reduce((sum, l) => sum + Math.max(0, (parseFloat(l.totalToReceive) || 0) - (parseFloat(l.amountPaid) || 0)), 0);
+
+    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid;
 
     // Update summary cards
     const elRevenue = document.getElementById('report-total-revenue');
@@ -1866,6 +1910,15 @@ class InventoryApp {
       elProfit.textContent = this.formatCurrency(netProfit);
       elProfit.style.color = netProfit >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)';
     }
+    const reportDetails = document.getElementById('report-period-details');
+    if (reportDetails) reportDetails.innerHTML = `
+      <div class="report-line"><span>Vendas (receita)</span><strong>${this.formatCurrency(totalRevenue)}</strong></div>
+      <div class="report-line"><span>Aluguéis registrados</span><strong>${this.formatCurrency(rentalRevenue)}</strong></div>
+      <div class="report-line"><span>Custos dos produtos vendidos</span><strong>− ${this.formatCurrency(totalCost)}</strong></div>
+      <div class="report-line"><span>Taxas</span><strong>− ${this.formatCurrency(totalFees)}</strong></div>
+      <div class="report-line"><span>Investimentos em estoque e itens alugáveis</span><strong>− ${this.formatCurrency(investments)}</strong></div>
+      <div class="report-line"><span>Dívidas marcadas como não pagas</span><strong>− ${this.formatCurrency(unpaid)}</strong></div>
+      <div class="report-line report-final"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
 
     this.renderProfitChart(filtered, startDate, endDate);
     this.renderProductProfitability(filtered);
@@ -2127,13 +2180,17 @@ class InventoryApp {
 
     // Compute status on the fly
     filtered.forEach(r => {
-      if (r.status !== 'closed') {
+      if (r.status === 'lost') {
+        r.computedStatus = 'lost';
+      } else if (r.status !== 'closed') {
         const endDate = new Date(r.endDate + 'T23:59:59');
         if (endDate < now) {
           r.computedStatus = 'expired';
         } else {
           r.computedStatus = 'active';
         }
+      } else if (r.computedStatus === 'lost') {
+        badgeHtml = '<span class="badge badge-danger">Perdido</span>';
       } else {
         r.computedStatus = 'closed';
       }
@@ -2163,7 +2220,7 @@ class InventoryApp {
       }
 
       const hasAccess = !!r.accessData;
-      const isClosed = r.computedStatus === 'closed';
+      const isClosed = r.computedStatus === 'closed' || r.computedStatus === 'lost';
 
       return `
         <tr style="${r.computedStatus === 'expired' ? 'background:rgba(244,63,94,0.04);' : isClosed ? 'opacity:0.65;' : ''}">
@@ -2434,10 +2491,12 @@ class InventoryApp {
     const rental = this.rentals.find(r => r.id === this.closeRentalTargetId);
     if (!rental) return;
 
-    rental.status = 'closed';
+    const lost = document.getElementById('rental-mark-lost')?.checked;
+    rental.status = lost ? 'lost' : 'closed';
     rental.closedAt = new Date().toISOString();
+    if (lost) rental.lostAt = rental.closedAt;
 
-    const returnStock = document.getElementById('rental-return-stock')?.checked;
+    const returnStock = !lost && document.getElementById('rental-return-stock')?.checked;
     if (returnStock) {
       const productIndex = this.rentalProducts.findIndex(p => p.id === rental.productId);
       if (productIndex !== -1) {
@@ -2450,7 +2509,7 @@ class InventoryApp {
     this.saveData();
     this.closeModal('close-rental-modal');
     this.renderRentalSection();
-    this.showToast('Aluguel encerrado.', 'success');
+    this.showToast(lost ? 'Item marcado como perdido; estoque não foi reposto.' : 'Aluguel encerrado.', 'success');
   }
 
   openRentalProductAccessModal(productId) {
@@ -2568,7 +2627,9 @@ class InventoryApp {
 
     // Compute status
     this.loans.forEach(l => {
-      if (l.status !== 'returned') {
+      if (l.status === 'uncollectible') {
+        l.computedStatus = 'uncollectible';
+      } else if (l.status !== 'returned') {
         const dueDate = new Date(l.dueDate + 'T23:59:59');
         if (dueDate < now) {
           l.computedStatus = 'overdue';
@@ -2596,7 +2657,9 @@ class InventoryApp {
 
       l.remainingAmount = Math.max(0, l.totalToReceive - l.amountPaid);
 
-      if (l.remainingAmount <= 0.001) {
+      if (l.status === 'uncollectible') {
+        l.computedStatus = 'uncollectible';
+      } else if (l.remainingAmount <= 0.001) {
         l.computedStatus = 'returned';
       } else {
         openCount++;
@@ -2637,6 +2700,8 @@ class InventoryApp {
       let badgeHtml;
       if (l.computedStatus === 'returned') {
         badgeHtml = '<span class="badge badge-success">Quitado</span>';
+      } else if (l.computedStatus === 'uncollectible') {
+        badgeHtml = '<span class="badge badge-danger">Não pago</span>';
       } else if (l.computedStatus === 'overdue') {
         badgeHtml = '<span class="badge badge-danger">Vencido</span>';
       } else if (l.computedStatus === 'partial') {
@@ -2664,9 +2729,10 @@ class InventoryApp {
           <td>${badgeHtml}</td>
           <td>
             <div class="actions-cell">
-              <button class="btn-icon view btn-pay-loan" data-id="${l.id}" title="${isReturned ? 'Ver Histórico de Pagamentos' : 'Pagar / Abater Valor'}" style="color:${isReturned ? 'var(--accent-blue)' : 'var(--accent-emerald)'};">
+              ${l.status !== 'uncollectible' ? `<button class="btn-icon view btn-pay-loan" data-id="${l.id}" title="${isReturned ? 'Ver Histórico de Pagamentos' : 'Pagar / Abater Valor'}" style="color:${isReturned ? 'var(--accent-blue)' : 'var(--accent-emerald)'};">
                 <i data-lucide="${isReturned ? 'receipt' : 'hand-coins'}" style="width:16px;height:16px;"></i>
-              </button>
+              </button>` : ''}
+              ${l.status !== 'uncollectible' && !isReturned ? `<button class="btn-icon delete btn-mark-loan-uncollectible" data-id="${l.id}" title="Marcar como não pago"><i data-lucide="triangle-alert" style="width:16px;height:16px;"></i></button>` : ''}
               <button class="btn-icon view btn-increase-loan" data-id="${l.id}" title="Aumentar dívida">
                 <i data-lucide="circle-plus" style="width:16px;height:16px;"></i>
               </button>

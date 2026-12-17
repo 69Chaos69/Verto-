@@ -1397,3 +1397,8 @@ input[type="date"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.report-period-details { display: grid; gap: 10px; }
+.report-line { display: flex; justify-content: space-between; gap: 16px; color: var(--text-muted); padding-bottom: 8px; border-bottom: 1px solid var(--border-color, rgba(255,255,255,.08)); }
+.report-line strong { color: var(--text-main); white-space: nowrap; }
+.report-line.report-final { border: 0; padding: 12px 0 0; font-size: 1.05rem; font-weight: 700; color: var(--text-main); }
+.report-line.report-final strong { color: var(--accent-emerald); }
