@@ -2189,8 +2189,6 @@ class InventoryApp {
         } else {
           r.computedStatus = 'active';
         }
-      } else if (r.computedStatus === 'lost') {
-        badgeHtml = '<span class="badge badge-danger">Perdido</span>';
       } else {
         r.computedStatus = 'closed';
       }
@@ -2215,6 +2213,8 @@ class InventoryApp {
         badgeHtml = '<span class="badge badge-success">Ativo</span>';
       } else if (r.computedStatus === 'expired') {
         badgeHtml = '<span class="badge badge-danger">Vencido</span>';
+      } else if (r.computedStatus === 'lost') {
+        badgeHtml = '<span class="badge badge-danger">Perdido</span>';
       } else {
         badgeHtml = '<span class="badge badge-secondary" style="background:rgba(255,255,255,0.08);color:var(--text-muted);">Encerrado</span>';
       }
@@ -2479,6 +2479,8 @@ class InventoryApp {
 
     const returnStockCheckbox = document.getElementById('rental-return-stock');
     if (returnStockCheckbox) returnStockCheckbox.checked = true;
+    const lostCheckbox = document.getElementById('rental-mark-lost');
+    if (lostCheckbox) lostCheckbox.checked = false;
 
     const modal = document.getElementById('close-rental-modal');
     if (modal) modal.classList.remove('hidden');
