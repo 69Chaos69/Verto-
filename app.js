@@ -150,6 +150,8 @@ class InventoryApp {
       salesTableBody.addEventListener('click', (e) => {
         const refundBtn = e.target.closest('.btn-refund');
         const accessBtn = e.target.closest('.btn-view-sale-access');
+        const deleteBtn = e.target.closest('.btn-delete-sale');
+        if (deleteBtn) this.deleteSale(deleteBtn.dataset.id);
         if (refundBtn) this.openRefundModal(refundBtn.dataset.id);
         if (accessBtn) this.openSaleAccessModal(accessBtn.dataset.id);
       });
@@ -1845,6 +1847,20 @@ class InventoryApp {
     this.renderSalesHistory();
   }
 
+  deleteSale(id) {
+    const sale = this.sales.find(s => s.id === id);
+    if (!sale) return;
+    const impact = sale.status === 'refunded'
+      ? 'A venda já foi reembolsada.'
+      : 'Os valores desta venda serão removidos dos relatórios.';
+    if (!confirm(`Excluir a venda de ${sale.quantity} × ${sale.productName} do histórico? ${impact} O estoque será mantido. Esta ação é definitiva.`)) return;
+
+    this.sales = this.sales.filter(s => s.id !== id);
+    this.saveData();
+    this.renderSalesHistory(document.getElementById('global-search')?.value.trim() || '');
+    this.showToast('Venda excluída do histórico.', 'success');
+  }
+
   renderSalesHistory(searchTerm = '') {
     const tbody = document.getElementById('sales-table-body');
     if (!tbody) return;
@@ -1892,12 +1908,16 @@ class InventoryApp {
                 <button class="btn-icon delete btn-refund" data-id="${s.id}" title="Reembolsar Venda" style="color:var(--accent-rose);">
                   <i data-lucide="rotate-ccw" style="width:16px;height:16px;"></i>
                 </button>
-              ` : '<span style="font-size:0.75rem;color:var(--accent-rose);font-weight:600;">Reembolsado</span>'}
+              ` : ''}
+              <button type="button" class="btn-icon delete btn-delete-sale" data-id="${s.id}" title="Excluir venda do histórico" aria-label="Excluir venda do histórico">
+                <i data-lucide="trash-2" aria-hidden="true" style="width:16px;height:16px;"></i>
+              </button>
             </div>
           </td>
         </tr>
       `;
     }).join('');
+    this.refreshIcons();
   }
 
   // ============ REPORTS ============
