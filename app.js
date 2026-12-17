@@ -1938,11 +1938,11 @@ class InventoryApp {
       .reduce((sum, loss) => sum + loss.quantity * loss.unitCost, 0);
     const rentalInvestment = this.rentalProducts.filter(p => inPeriod(p.createdAt))
       .reduce((sum, p) => sum + (parseFloat(p.investment) || 0), 0);
-    const investments = stockInvestment + rentalInvestment;
     const unpaid = this.loans.filter(l => l.status === 'uncollectible' && inPeriod(l.uncollectibleAt))
       .reduce((sum, l) => sum + Math.max(0, (parseFloat(l.totalToReceive) || 0) - (parseFloat(l.amountPaid) || 0)), 0);
 
-    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid - stockLosses - rentalLossValue;
+    const salesProfit = totalRevenue - totalCost - totalFees;
+    const netProfit = salesProfit + rentalRevenue - unpaid - stockLosses - rentalLossValue;
 
     // Update summary cards
     const elRevenue = document.getElementById('report-total-revenue');
@@ -1960,14 +1960,17 @@ class InventoryApp {
     const reportDetails = document.getElementById('report-period-details');
     if (reportDetails) reportDetails.innerHTML = `
       <div class="report-line"><span>Vendas (receita)</span><strong>${this.formatCurrency(totalRevenue)}</strong></div>
-      <div class="report-line"><span>Aluguéis registrados</span><strong>${this.formatCurrency(rentalRevenue)}</strong></div>
       <div class="report-line"><span>Custos dos produtos vendidos</span><strong>− ${this.formatCurrency(totalCost)}</strong></div>
       <div class="report-line"><span>Taxas</span><strong>− ${this.formatCurrency(totalFees)}</strong></div>
-      <div class="report-line"><span>Investimentos em estoque e itens alugáveis</span><strong>− ${this.formatCurrency(investments)}</strong></div>
+      <div class="report-line"><span>Lucro das vendas</span><strong>${this.formatCurrency(salesProfit)}</strong></div>
+      <div class="report-line"><span>Aluguéis registrados</span><strong>${this.formatCurrency(rentalRevenue)}</strong></div>
       <div class="report-line"><span>Perdas de estoque</span><strong>− ${this.formatCurrency(stockLosses)}</strong></div>
       <div class="report-line"><span>Perdas de itens alugáveis</span><strong>− ${this.formatCurrency(rentalLossValue)}</strong></div>
       <div class="report-line"><span>Dívidas marcadas como não pagas</span><strong>− ${this.formatCurrency(unpaid)}</strong></div>
       <div class="report-line report-final"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
+
+    document.getElementById('report-stock-purchases').textContent = this.formatCurrency(stockInvestment);
+    document.getElementById('report-rental-investment').textContent = this.formatCurrency(rentalInvestment);
 
     this.renderProfitChart(filtered, startDate, endDate);
     this.renderProductProfitability(filtered);
