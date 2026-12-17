@@ -2186,9 +2186,8 @@ class InventoryApp {
               <button class="btn-icon edit btn-edit-rental-product" data-id="${p.id}" title="Editar">
                 <i data-lucide="edit-2" style="width:16px;height:16px;"></i>
               </button>
-              <button type="button" class="btn btn-secondary btn-sm btn-mark-rental-product-lost" data-id="${p.id}" title="Marcar uma unidade disponível como perdida" ${isAvailable ? '' : 'disabled'}>
+              <button type="button" class="btn-icon btn-mark-rental-product-lost" data-id="${p.id}" title="Marcar como perdido" aria-label="Marcar como perdido" ${isAvailable ? '' : 'disabled'}>
                 <i data-lucide="triangle-alert" aria-hidden="true" style="color:var(--accent-amber);width:16px;height:16px;"></i>
-                Marcar como perdido
               </button>
               <button class="btn-icon delete btn-delete-rental-product" data-id="${p.id}" title="Excluir">
                 <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
