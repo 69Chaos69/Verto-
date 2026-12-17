@@ -1209,9 +1209,10 @@ class InventoryApp {
               <button class="btn-icon edit btn-edit" data-id="${p.id}" title="Editar">
                 <i data-lucide="edit-2" style="width:16px;height:16px;"></i>
               </button>
-              ${p.quantity > 0 ? `<button class="btn-icon delete btn-mark-product-lost" data-id="${p.id}" title="Marcar uma unidade como perdida" style="color:var(--accent-amber);">
-                <i data-lucide="triangle-alert" style="width:16px;height:16px;"></i>
-              </button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm btn-mark-product-lost" data-id="${p.id}" title="${p.quantity > 0 ? 'Marcar uma unidade como perdida' : 'Sem unidades disponíveis para marcar como perdida'}" aria-label="Marcar uma unidade como perdida" ${p.quantity <= 0 ? 'disabled' : ''} style="color:var(--accent-amber);">
+                <i data-lucide="triangle-alert"></i>
+                Marcar perdido
+              </button>
               <button class="btn-icon delete btn-delete" data-id="${p.id}" title="Excluir">
                 <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
               </button>
