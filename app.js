@@ -12,6 +12,7 @@ class InventoryApp {
       PRODUCTS: 'estoquepro_products',
       SALES: 'estoquepro_sales',
       RENTAL_PRODUCTS: 'estoquepro_rental_products',
+      RENTAL_LOSSES: 'estoquepro_rental_losses',
       RENTALS: 'estoquepro_rentals',
       LOANS: 'estoquepro_loans',
       WATCHLIST: 'estoquepro_watchlist',
@@ -23,6 +24,7 @@ class InventoryApp {
     this.products = [];
     this.sales = [];
     this.rentalProducts = [];
+    this.rentalLosses = [];
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
@@ -262,6 +264,12 @@ class InventoryApp {
     }
 
     // Rentals table delegation
+    document.getElementById('rental-losses-table-body')?.addEventListener('click', e => {
+      const button = e.target.closest('.btn-delete-rental');
+      if (button) this.deleteRental(button.dataset.id);
+      const access = e.target.closest('.btn-view-rental-access');
+      if (access) this.openRentalAccessModal(access.dataset.id);
+    });
     const rentalsTableBody = document.getElementById('rentals-table-body');
     if (rentalsTableBody) {
       rentalsTableBody.addEventListener('click', (e) => {
@@ -451,12 +459,14 @@ class InventoryApp {
       this.sales = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.SALES)) || [];
       this.rentalProducts = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.RENTAL_PRODUCTS)) || [];
       this.rentals = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.RENTALS)) || [];
+      this.loadRentalLosses(JSON.parse(localStorage.getItem(this.STORAGE_KEYS.RENTAL_LOSSES)));
       this.loans = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.LOANS)) || [];
       this.watchlist = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.WATCHLIST)) || [];
     } catch {
       this.products = [];
       this.sales = [];
       this.rentalProducts = [];
+      this.rentalLosses = [];
       this.rentals = [];
       this.loans = [];
       this.watchlist = [];
@@ -467,6 +477,7 @@ class InventoryApp {
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(this.products));
     localStorage.setItem(this.STORAGE_KEYS.SALES, JSON.stringify(this.sales));
     localStorage.setItem(this.STORAGE_KEYS.RENTAL_PRODUCTS, JSON.stringify(this.rentalProducts));
+    localStorage.setItem(this.STORAGE_KEYS.RENTAL_LOSSES, JSON.stringify(this.rentalLosses));
     localStorage.setItem(this.STORAGE_KEYS.RENTALS, JSON.stringify(this.rentals));
     localStorage.setItem(this.STORAGE_KEYS.LOANS, JSON.stringify(this.loans));
     localStorage.setItem(this.STORAGE_KEYS.WATCHLIST, JSON.stringify(this.watchlist));
@@ -719,6 +730,7 @@ class InventoryApp {
         this.sales = Array.isArray(data.sales) ? data.sales : [];
         this.rentalProducts = Array.isArray(data.rentalProducts) ? data.rentalProducts : [];
         this.rentals = Array.isArray(data.rentals) ? data.rentals : [];
+        this.loadRentalLosses(data.rentalLosses);
         this.loans = Array.isArray(data.loans) ? data.loans : [];
         this.watchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
 
@@ -738,6 +750,7 @@ class InventoryApp {
         products: this.products,
         sales: this.sales,
         rentalProducts: this.rentalProducts,
+        rentalLosses: this.rentalLosses,
         rentals: this.rentals,
         loans: this.loans,
         watchlist: this.watchlist
@@ -755,6 +768,7 @@ class InventoryApp {
       products: this.products,
       sales: this.sales,
       rentalProducts: this.rentalProducts,
+      rentalLosses: this.rentalLosses,
       rentals: this.rentals,
       loans: this.loans,
       watchlist: this.watchlist
@@ -810,6 +824,7 @@ class InventoryApp {
           this.sales = Array.isArray(parsed.sales) ? parsed.sales : [];
           this.rentalProducts = Array.isArray(parsed.rentalProducts) ? parsed.rentalProducts : [];
           this.rentals = Array.isArray(parsed.rentals) ? parsed.rentals : [];
+          this.loadRentalLosses(parsed.rentalLosses);
           this.loans = Array.isArray(parsed.loans) ? parsed.loans : [];
           this.watchlist = Array.isArray(parsed.watchlist) ? parsed.watchlist : [];
           this.saveData();
@@ -830,6 +845,7 @@ class InventoryApp {
     this.products = [];
     this.sales = [];
     this.rentalProducts = [];
+    this.rentalLosses = [];
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
@@ -1368,6 +1384,7 @@ class InventoryApp {
     this.products = [];
     this.sales = [];
     this.rentalProducts = [];
+    this.rentalLosses = [];
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
@@ -1884,7 +1901,7 @@ class InventoryApp {
     }
 
     let startDate = startInput ? new Date(startInput.value + 'T00:00:00') : new Date(0);
-    let endDate = endInput ? new Date(endInput.value + 'T23:59:59') : new Date();
+    let endDate = endInput ? new Date(endInput.value + 'T23:59:59.999') : new Date();
 
     // Filter sales
     const filtered = this.sales.filter(s => {
@@ -1917,13 +1934,15 @@ class InventoryApp {
     const stockLosses = this.products.reduce((sum, p) => sum + (p.lossEvents || [])
       .filter(event => inPeriod(event.date))
       .reduce((subtotal, event) => subtotal + (parseFloat(event.quantity) || 0) * (parseFloat(event.unitCost) || 0), 0), 0);
+    const rentalLossValue = this.rentalLosses.filter(loss => inPeriod(loss.date))
+      .reduce((sum, loss) => sum + loss.quantity * loss.unitCost, 0);
     const rentalInvestment = this.rentalProducts.filter(p => inPeriod(p.createdAt))
       .reduce((sum, p) => sum + (parseFloat(p.investment) || 0), 0);
     const investments = stockInvestment + rentalInvestment;
     const unpaid = this.loans.filter(l => l.status === 'uncollectible' && inPeriod(l.uncollectibleAt))
       .reduce((sum, l) => sum + Math.max(0, (parseFloat(l.totalToReceive) || 0) - (parseFloat(l.amountPaid) || 0)), 0);
 
-    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid - stockLosses;
+    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid - stockLosses - rentalLossValue;
 
     // Update summary cards
     const elRevenue = document.getElementById('report-total-revenue');
@@ -1946,6 +1965,7 @@ class InventoryApp {
       <div class="report-line"><span>Taxas</span><strong>− ${this.formatCurrency(totalFees)}</strong></div>
       <div class="report-line"><span>Investimentos em estoque e itens alugáveis</span><strong>− ${this.formatCurrency(investments)}</strong></div>
       <div class="report-line"><span>Perdas de estoque</span><strong>− ${this.formatCurrency(stockLosses)}</strong></div>
+      <div class="report-line"><span>Perdas de itens alugáveis</span><strong>− ${this.formatCurrency(rentalLossValue)}</strong></div>
       <div class="report-line"><span>Dívidas marcadas como não pagas</span><strong>− ${this.formatCurrency(unpaid)}</strong></div>
       <div class="report-line report-final"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
 
@@ -2146,7 +2166,80 @@ class InventoryApp {
 
   // ============ RENTAL SECTION ============
 
+  loadRentalLosses(savedLosses) {
+    this.rentalLosses = Array.isArray(savedLosses) ? savedLosses : [];
+    // Backups antigos registravam perdas no catálogo ou no próprio aluguel.
+    for (const product of this.rentalProducts) {
+      const events = product.lossEvents || [];
+      if (product.unitInvestment == null) {
+        const rented = this.rentals.filter(r => r.productId === product.id && r.status !== 'closed').length;
+        const lost = events.reduce((sum, event) => sum + event.quantity, 0);
+        product.unitInvestment = (product.investment || 0) / Math.max(1, product.quantity + rented + lost);
+      }
+      for (const event of events) {
+        this.recordRentalLoss(product, null, event.date, event.quantity);
+      }
+      delete product.lossEvents;
+    }
+    const recorded = new Set(this.rentalLosses.map(loss => loss.rentalId));
+    for (const rental of this.rentals) {
+      if (rental.status === 'lost' && !recorded.has(rental.id)) {
+        const product = this.rentalProducts.find(p => p.id === rental.productId);
+        this.recordRentalLoss(product, rental, rental.lostAt || rental.closedAt);
+      }
+    }
+  }
+
+  recordRentalLoss(product, rental, date, quantity = 1) {
+    this.rentalLosses.push({
+      productId: product?.id ?? rental.productId,
+      name: product?.name ?? rental.productName,
+      rentalId: rental?.id,
+      client: rental?.client,
+      date, quantity,
+      unitCost: product?.unitInvestment ?? rental?.unitInvestment ?? null
+    });
+  }
+
+  renderRentalLosses() {
+    const tbody = document.getElementById('rental-losses-table-body');
+    const losses = [...this.rentalLosses].sort((a, b) => new Date(b.date) - new Date(a.date));
+    tbody.replaceChildren();
+    if (!losses.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Nenhum item perdido.</td></tr>';
+      return;
+    }
+    for (const loss of losses) {
+      const row = tbody.insertRow();
+      const value = loss.unitCost == null ? 'Sem valor registrado' : this.formatCurrency(loss.quantity * loss.unitCost);
+      for (const text of [loss.name, loss.client || 'Estoque disponível', loss.quantity,
+        loss.date ? new Date(loss.date).toLocaleDateString('pt-BR') : '—', value]) {
+        row.insertCell().textContent = text;
+      }
+      const actions = row.insertCell();
+      const rental = loss.rentalId && this.rentals.find(r => r.id === loss.rentalId);
+      if (rental) {
+        if (rental.accessData) {
+          const access = document.createElement('button');
+          access.className = 'btn-icon edit btn-view-rental-access';
+          access.dataset.id = rental.id;
+          access.title = 'Ver Chaves / Dados de Acesso';
+          access.innerHTML = '<i data-lucide="key"></i>';
+          actions.append(access);
+        }
+        const button = document.createElement('button');
+        button.className = 'btn-icon delete btn-delete-rental';
+        button.dataset.id = loss.rentalId;
+        button.title = 'Apagar aluguel do histórico';
+        button.innerHTML = '<i data-lucide="trash-2"></i>';
+        actions.append(button);
+      }
+    }
+    this.refreshIcons();
+  }
+
   renderRentalSection() {
+    this.renderRentalLosses();
     this.renderRentalProductsTable();
     this.renderRentalsTable();
     this.populateRentalProductSelect();
@@ -2156,12 +2249,14 @@ class InventoryApp {
     const tbody = document.getElementById('rental-products-table-body');
     if (!tbody) return;
 
-    if (this.rentalProducts.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Nenhum item alugável cadastrado.</td></tr>';
+    const lostIds = new Set(this.rentalLosses.map(loss => loss.productId));
+    const products = this.rentalProducts.filter(p => p.quantity > 0 || !lostIds.has(p.id));
+    if (products.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Nenhum item para exibir.</td></tr>';
       return;
     }
 
-    tbody.innerHTML = this.rentalProducts.map(p => {
+    tbody.innerHTML = products.map(p => {
       const isAvailable = p.quantity > 0;
       const statusBadge = isAvailable
         ? `<span class="badge badge-success">${p.quantity} Disp.</span>`
@@ -2208,13 +2303,11 @@ class InventoryApp {
     const filter = document.getElementById('rental-status-filter')?.value || 'all';
     const now = new Date();
 
-    let filtered = [...this.rentals];
+    let filtered = this.rentals.filter(r => r.status !== 'lost');
 
     // Compute status on the fly
     filtered.forEach(r => {
-      if (r.status === 'lost') {
-        r.computedStatus = 'lost';
-      } else if (r.status !== 'closed') {
+      if (r.status !== 'closed') {
         const endDate = new Date(r.endDate + 'T23:59:59');
         if (endDate < now) {
           r.computedStatus = 'expired';
@@ -2245,14 +2338,12 @@ class InventoryApp {
         badgeHtml = '<span class="badge badge-success">Ativo</span>';
       } else if (r.computedStatus === 'expired') {
         badgeHtml = '<span class="badge badge-danger">Vencido</span>';
-      } else if (r.computedStatus === 'lost') {
-        badgeHtml = '<span class="badge badge-danger">Perdido</span>';
       } else {
         badgeHtml = '<span class="badge badge-secondary" style="background:rgba(255,255,255,0.08);color:var(--text-muted);">Encerrado</span>';
       }
 
       const hasAccess = !!r.accessData;
-      const isClosed = r.computedStatus === 'closed' || r.computedStatus === 'lost';
+      const isClosed = r.computedStatus === 'closed';
 
       return `
         <tr style="${r.computedStatus === 'expired' ? 'background:rgba(244,63,94,0.04);' : isClosed ? 'opacity:0.65;' : ''}">
@@ -2296,7 +2387,7 @@ class InventoryApp {
 
     this.rentals = this.rentals.filter(item => item.id !== id);
     this.saveData();
-    this.renderRentalsTable();
+    this.renderRentalSection();
     this.showToast('Aluguel removido do histórico.', 'success');
   }
 
@@ -2360,8 +2451,16 @@ class InventoryApp {
     if (id) {
       const index = this.rentalProducts.findIndex(p => p.id === id);
       if (index !== -1) {
+        const previous = this.rentalProducts[index];
+        let unitInvestment = previous.unitInvestment;
+        if (previous.investment !== investment || previous.quantity !== quantity) {
+          const rented = this.rentals.filter(r => r.productId === id && r.status === 'active').length;
+          const lost = this.rentalLosses.filter(loss => loss.productId === id).reduce((sum, loss) => sum + loss.quantity, 0);
+          unitInvestment = investment / Math.max(1, quantity + rented + lost);
+        }
         this.rentalProducts[index] = {
-          ...this.rentalProducts[index],
+          ...previous,
+          unitInvestment,
           name, category, quantity, investment, dailyRate, weeklyRate, monthlyRate, description, accessData,
           updatedAt: now
         };
@@ -2369,6 +2468,7 @@ class InventoryApp {
       }
     } else {
       this.rentalProducts.push({
+        unitInvestment: investment / Math.max(1, quantity),
         id: this.generateId(),
         name, category, quantity, investment, dailyRate, weeklyRate, monthlyRate, description, accessData,
         createdAt: now,
@@ -2390,10 +2490,9 @@ class InventoryApp {
 
     product.quantity -= 1;
     product.updatedAt = new Date().toISOString();
-    product.lossEvents = [...(product.lossEvents || []), { date: product.updatedAt, quantity: 1 }];
+    this.recordRentalLoss(product, null, product.updatedAt);
     this.saveData();
-    this.renderRentalProductsTable();
-    this.populateRentalProductSelect();
+    this.renderRentalSection();
     this.showToast('Uma unidade do item alugável foi marcada como perdida.', 'warning');
   }
 
@@ -2505,6 +2604,7 @@ class InventoryApp {
     const product = this.rentalProducts[productIndex];
 
     const rentalRecord = {
+      unitInvestment: product.unitInvestment,
       id: this.generateId(),
       productId: product.id,
       productName: product.name,
@@ -2553,12 +2653,16 @@ class InventoryApp {
     if (!this.closeRentalTargetId) return;
 
     const rental = this.rentals.find(r => r.id === this.closeRentalTargetId);
-    if (!rental) return;
+    if (!rental || rental.status !== 'active') return;
 
     const lost = document.getElementById('rental-mark-lost')?.checked;
     rental.status = lost ? 'lost' : 'closed';
     rental.closedAt = new Date().toISOString();
-    if (lost) rental.lostAt = rental.closedAt;
+    if (lost) {
+      rental.lostAt = rental.closedAt;
+      const product = this.rentalProducts.find(p => p.id === rental.productId);
+      this.recordRentalLoss(product, rental, rental.closedAt);
+    }
 
     const returnStock = !lost && document.getElementById('rental-return-stock')?.checked;
     if (returnStock) {

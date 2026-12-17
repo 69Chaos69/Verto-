@@ -106,6 +106,7 @@ app.post('/api/auth/register', async (req, res) => {
     const initialData = JSON.stringify({
       products: [],
       sales: [],
+      rentalLosses: [],
       rentalProducts: [],
       rentals: [],
       loans: [],
@@ -178,6 +179,7 @@ app.get('/api/data', authenticateToken, (req, res) => {
       return res.json({
         products: [],
         sales: [],
+        rentalLosses: [],
         rentalProducts: [],
         rentals: [],
         loans: [],
@@ -199,11 +201,12 @@ app.get('/api/data', authenticateToken, (req, res) => {
 // Sincronizar / Salvar todos os dados do usuário logado
 app.post('/api/data/sync', authenticateToken, (req, res) => {
   try {
-    const { products, sales, rentalProducts, rentals, loans, watchlist } = req.body;
+    const { products, sales, rentalProducts, rentalLosses, rentals, loans, watchlist } = req.body;
 
     const dataToSave = {
       products: Array.isArray(products) ? products : [],
       sales: Array.isArray(sales) ? sales : [],
+      rentalLosses: Array.isArray(rentalLosses) ? rentalLosses : [],
       rentalProducts: Array.isArray(rentalProducts) ? rentalProducts : [],
       rentals: Array.isArray(rentals) ? rentals : [],
       loans: Array.isArray(loans) ? loans : [],

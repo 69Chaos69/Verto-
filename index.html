@@ -630,7 +630,6 @@
                                 <option value="active">Ativos</option>
                                 <option value="expired">Vencidos</option>
                                 <option value="closed">Encerrados</option>
-                                <option value="lost">Perdidos</option>
                             </select>
                         </div>
                     </div>
@@ -668,6 +667,16 @@
                                 <tbody id="rental-products-table-body">
                                     <!-- injected by JS -->
                                 </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card" style="margin-bottom:24px;">
+                        <h3 class="card-title">Itens perdidos</h3>
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead><tr><th>Item</th><th>Origem / Cliente</th><th>Quantidade</th><th>Data da perda</th><th>Valor da perda</th><th>Ações</th></tr></thead>
+                                <tbody id="rental-losses-table-body"></tbody>
                             </table>
                         </div>
                     </div>
