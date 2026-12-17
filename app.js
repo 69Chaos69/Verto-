@@ -134,9 +134,11 @@ class InventoryApp {
         const editBtn = e.target.closest('.btn-edit');
         const deleteBtn = e.target.closest('.btn-delete');
         const accessBtn = e.target.closest('.btn-view-access-data');
+        const lostBtn = e.target.closest('.btn-mark-product-lost');
         if (editBtn) this.openProductModal(editBtn.dataset.id);
         if (deleteBtn) this.openDeleteModal(deleteBtn.dataset.id);
         if (accessBtn) this.openAccessDataModal(accessBtn.dataset.id);
+        if (lostBtn) this.markProductLost(lostBtn.dataset.id);
       });
     }
 
@@ -263,8 +265,10 @@ class InventoryApp {
       rentalsTableBody.addEventListener('click', (e) => {
         const closeBtn = e.target.closest('.btn-close-rental');
         const accessBtn = e.target.closest('.btn-view-rental-access');
+        const deleteBtn = e.target.closest('.btn-delete-rental');
         if (closeBtn) this.openCloseRentalModal(closeBtn.dataset.id);
         if (accessBtn) this.openRentalAccessModal(accessBtn.dataset.id);
+        if (deleteBtn) this.deleteRental(deleteBtn.dataset.id);
       });
     }
 
@@ -1205,6 +1209,9 @@ class InventoryApp {
               <button class="btn-icon edit btn-edit" data-id="${p.id}" title="Editar">
                 <i data-lucide="edit-2" style="width:16px;height:16px;"></i>
               </button>
+              ${p.quantity > 0 ? `<button class="btn-icon delete btn-mark-product-lost" data-id="${p.id}" title="Marcar uma unidade como perdida" style="color:var(--accent-amber);">
+                <i data-lucide="triangle-alert" style="width:16px;height:16px;"></i>
+              </button>` : ''}
               <button class="btn-icon delete btn-delete" data-id="${p.id}" title="Excluir">
                 <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
               </button>
@@ -1215,6 +1222,19 @@ class InventoryApp {
     }).join('');
 
     this.refreshIcons();
+  }
+
+  markProductLost(id) {
+    const product = this.products.find(item => item.id === id);
+    if (!product || product.quantity <= 0) return;
+    if (!confirm(`Marcar uma unidade de "${product.name}" como perdida? O estoque será reduzido em 1.`)) return;
+
+    product.quantity -= 1;
+    product.updatedAt = new Date().toISOString();
+    product.lossEvents = [...(product.lossEvents || []), { date: product.updatedAt, quantity: 1, unitCost: parseFloat(product.costPrice) || 0 }];
+    this.saveData();
+    this.renderProductsTable();
+    this.showToast(`Uma unidade de "${product.name}" foi marcada como perdida.`, 'warning');
   }
 
   openProductModal(id = null) {
@@ -1889,13 +1909,16 @@ class InventoryApp {
     const stockInvestment = this.products.reduce((sum, p) => sum + (p.investmentEvents || [])
       .filter(event => inPeriod(event.date))
       .reduce((subtotal, event) => subtotal + (parseFloat(event.quantity) || 0) * (parseFloat(event.unitCost) || 0), 0), 0);
+    const stockLosses = this.products.reduce((sum, p) => sum + (p.lossEvents || [])
+      .filter(event => inPeriod(event.date))
+      .reduce((subtotal, event) => subtotal + (parseFloat(event.quantity) || 0) * (parseFloat(event.unitCost) || 0), 0), 0);
     const rentalInvestment = this.rentalProducts.filter(p => inPeriod(p.createdAt))
       .reduce((sum, p) => sum + (parseFloat(p.investment) || 0), 0);
     const investments = stockInvestment + rentalInvestment;
     const unpaid = this.loans.filter(l => l.status === 'uncollectible' && inPeriod(l.uncollectibleAt))
       .reduce((sum, l) => sum + Math.max(0, (parseFloat(l.totalToReceive) || 0) - (parseFloat(l.amountPaid) || 0)), 0);
 
-    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid;
+    const netProfit = totalRevenue + rentalRevenue - totalCost - totalFees - investments - unpaid - stockLosses;
 
     // Update summary cards
     const elRevenue = document.getElementById('report-total-revenue');
@@ -1917,6 +1940,7 @@ class InventoryApp {
       <div class="report-line"><span>Custos dos produtos vendidos</span><strong>− ${this.formatCurrency(totalCost)}</strong></div>
       <div class="report-line"><span>Taxas</span><strong>− ${this.formatCurrency(totalFees)}</strong></div>
       <div class="report-line"><span>Investimentos em estoque e itens alugáveis</span><strong>− ${this.formatCurrency(investments)}</strong></div>
+      <div class="report-line"><span>Perdas de estoque</span><strong>− ${this.formatCurrency(stockLosses)}</strong></div>
       <div class="report-line"><span>Dívidas marcadas como não pagas</span><strong>− ${this.formatCurrency(unpaid)}</strong></div>
       <div class="report-line report-final"><span>Resultado final do período</span><strong>${this.formatCurrency(netProfit)}</strong></div>`;
 
@@ -2243,6 +2267,11 @@ class InventoryApp {
                   <i data-lucide="stop-circle" style="width:16px;height:16px;"></i>
                 </button>
               ` : ''}
+              ${isClosed ? `
+                <button class="btn-icon delete btn-delete-rental" data-id="${r.id}" title="Apagar do histórico">
+                  <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
+                </button>
+              ` : ''}
             </div>
           </td>
         </tr>
@@ -2250,6 +2279,17 @@ class InventoryApp {
     }).join('');
 
     this.refreshIcons();
+  }
+
+  deleteRental(id) {
+    const rental = this.rentals.find(item => item.id === id);
+    if (!rental || !['closed', 'lost'].includes(rental.status)) return;
+    if (!confirm(`Apagar do histórico o aluguel de "${rental.productName}" para ${rental.client}? Esta ação não pode ser desfeita.`)) return;
+
+    this.rentals = this.rentals.filter(item => item.id !== id);
+    this.saveData();
+    this.renderRentalsTable();
+    this.showToast('Aluguel removido do histórico.', 'success');
   }
 
   openRentalProductModal(id = null) {
