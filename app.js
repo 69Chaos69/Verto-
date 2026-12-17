@@ -250,6 +250,8 @@ class InventoryApp {
     const rentalProductsTableBody = document.getElementById('rental-products-table-body');
     if (rentalProductsTableBody) {
       rentalProductsTableBody.addEventListener('click', (e) => {
+        const lostBtn = e.target.closest('.btn-mark-rental-product-lost');
+        if (lostBtn) this.markRentalProductLost(lostBtn.dataset.id);
         const editBtn = e.target.closest('.btn-edit-rental-product');
         const deleteBtn = e.target.closest('.btn-delete-rental-product');
         const accessBtn = e.target.closest('.btn-view-rental-product-access');
@@ -2184,6 +2186,9 @@ class InventoryApp {
               <button class="btn-icon edit btn-edit-rental-product" data-id="${p.id}" title="Editar">
                 <i data-lucide="edit-2" style="width:16px;height:16px;"></i>
               </button>
+              <button type="button" class="btn btn-secondary btn-sm btn-mark-rental-product-lost" data-id="${p.id}" title="Marcar uma unidade disponível como perdida" ${isAvailable ? '' : 'disabled'}>
+                Marcar como perdido
+              </button>
               <button class="btn-icon delete btn-delete-rental-product" data-id="${p.id}" title="Excluir">
                 <i data-lucide="trash-2" style="width:16px;height:16px;"></i>
               </button>
@@ -2376,6 +2381,20 @@ class InventoryApp {
     this.closeModal('rental-product-modal');
     this.renderRentalProductsTable();
     this.populateRentalProductSelect();
+  }
+
+  markRentalProductLost(id) {
+    const product = this.rentalProducts.find(item => item.id === id);
+    if (!product || !(product.quantity > 0)) return;
+    if (!confirm(`Marcar uma unidade disponível de "${product.name}" como perdida?`)) return;
+
+    product.quantity -= 1;
+    product.updatedAt = new Date().toISOString();
+    product.lossEvents = [...(product.lossEvents || []), { date: product.updatedAt, quantity: 1 }];
+    this.saveData();
+    this.renderRentalProductsTable();
+    this.populateRentalProductSelect();
+    this.showToast('Uma unidade do item alugável foi marcada como perdida.', 'warning');
   }
 
   deleteRentalProduct(id) {
