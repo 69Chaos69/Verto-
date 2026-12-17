@@ -1402,3 +1402,36 @@ input[type="date"] {
 .report-line strong { color: var(--text-main); white-space: nowrap; }
 .report-line.report-final { border: 0; padding: 12px 0 0; font-size: 1.05rem; font-weight: 700; color: var(--text-main); }
 .report-line.report-final strong { color: var(--accent-emerald); }
+
+#loan-status-filter {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+#loan-status-filter label {
+  position: relative;
+  cursor: pointer;
+}
+
+#loan-status-filter input {
+  position: absolute;
+  opacity: 0;
+}
+
+#loan-status-filter span {
+  display: block;
+  padding: 8px 12px;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+}
+
+#loan-status-filter input:checked + span {
+  color: var(--text-main);
+  border-color: var(--accent-purple);
+}
+
+#loan-status-filter input:focus-visible + span {
+  outline: 2px solid var(--accent-purple);
+}

@@ -289,6 +289,8 @@ class InventoryApp {
     document.getElementById('btn-cancel-loan-increase')?.addEventListener('click', () => this.closeModal('loan-increase-modal'));
     document.getElementById('loan-increase-form')?.addEventListener('submit', (e) => this.handleLoanIncreaseSubmit(e));
 
+    document.getElementById('loan-status-filter').addEventListener('change', () => this.renderLoansTable());
+
     // Loans table delegation
     const loansTableBody = document.getElementById('loans-table-body');
     if (loansTableBody) {
@@ -2728,18 +2730,19 @@ class InventoryApp {
       }
     }
 
-    if (this.loans.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Nenhum empréstimo registrado.</td></tr>';
+    const showCompleted = document.querySelector('input[name="loan-status"]:checked').value === 'completed';
+    const visibleLoans = this.loans.filter(loan => {
+      const completed = loan.computedStatus === 'returned' || loan.computedStatus === 'uncollectible';
+      return completed === showCompleted;
+    });
+
+    if (!visibleLoans.length) {
+      const message = showCompleted ? 'Nenhum empréstimo concluído.' : 'Nenhum empréstimo em atividade.';
+      tbody.innerHTML = `<tr><td colspan="10" class="empty-state">${message}</td></tr>`;
       return;
     }
 
-    const sortedLoans = [...this.loans].sort((a, b) => {
-      const aIsPaid = a.remainingAmount <= 0.001;
-      const bIsPaid = b.remainingAmount <= 0.001;
-      return Number(aIsPaid) - Number(bIsPaid);
-    });
-
-    tbody.innerHTML = sortedLoans.map(l => {
+    tbody.innerHTML = visibleLoans.map(l => {
       let badgeHtml;
       if (l.computedStatus === 'returned') {
         badgeHtml = '<span class="badge badge-success">Quitado</span>';
