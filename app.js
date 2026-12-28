@@ -33,7 +33,7 @@ class InventoryApp {
     this.selectedProjectId = null;
     this.projectTaskFilter = 'all';
     this.taskImageTarget = null;
-    this.pendingTaskDraftImages = { task: [], pending: [] };
+    this.taskDraftImages = [];
     this.imagePreviewState = null;
     this.charts = {};
     this.currentSection = 'dashboard';
@@ -218,7 +218,7 @@ class InventoryApp {
       const card = e.target.closest('.project-card');
       if (card) {
         if (this.selectedProjectId !== card.dataset.id) {
-          this.pendingTaskDraftImages = { task: [], pending: [] };
+          this.taskDraftImages = [];
         }
         this.selectedProjectId = card.dataset.id;
         this.projectTaskFilter = 'all';
@@ -265,15 +265,12 @@ class InventoryApp {
 
         const attachDraftBtn = e.target.closest('.btn-attach-draft-image');
         if (attachDraftBtn) {
-          return this.openTaskImagePicker({
-            mode: 'draft',
-            formKey: attachDraftBtn.dataset.formKey
-          });
+          return this.openTaskImagePicker({ mode: 'draft' });
         }
 
         const removeDraftImgBtn = e.target.closest('.btn-remove-draft-image');
         if (removeDraftImgBtn) {
-          return this.removeDraftTaskImage(removeDraftImgBtn.dataset.formKey, removeDraftImgBtn.dataset.imageId);
+          return this.removeDraftTaskImage(removeDraftImgBtn.dataset.imageId);
         }
 
         const removeTaskImgBtn = e.target.closest('.btn-remove-task-image');
@@ -295,21 +292,16 @@ class InventoryApp {
           );
         }
 
-        const saveNotesBtn = e.target.closest('#btn-save-project-notes');
-        if (saveNotesBtn) return this.saveProjectRemainingNotes(saveNotesBtn.dataset.projectId, true);
       });
 
       projectDetailPanel.addEventListener('submit', (e) => {
         if (e.target.id === 'project-task-form') {
-          this.handleAddProjectTask(e, 'project-task-input', 'Tarefa adicionada ao projeto!', 'task');
-        } else if (e.target.id === 'project-pending-form') {
-          this.handleAddProjectTask(e, 'project-pending-input', 'Pendência adicionada em "O que ainda falta fazer"!', 'pending');
+          this.handleAddProjectTask(e);
         }
       });
 
       projectDetailPanel.addEventListener('paste', (e) => {
-        const targetId = e.target?.id;
-        if (targetId !== 'project-task-input' && targetId !== 'project-pending-input') return;
+        if (e.target?.id !== 'project-task-input') return;
         const items = Array.from(e.clipboardData?.items || []);
         const imageFiles = items
           .filter(item => item.type && item.type.startsWith('image/'))
@@ -317,19 +309,12 @@ class InventoryApp {
           .filter(Boolean);
         if (imageFiles.length === 0) return;
         e.preventDefault();
-        const formKey = targetId === 'project-pending-input' ? 'pending' : 'task';
-        this.processTaskImageFiles(imageFiles, { mode: 'draft', formKey });
+        this.processTaskImageFiles(imageFiles, { mode: 'draft' });
       });
 
       projectDetailPanel.addEventListener('change', (e) => {
         if (e.target.id === 'project-detail-status') {
           this.updateProjectStatus(e.target.dataset.id, e.target.value);
-        }
-      });
-
-      projectDetailPanel.addEventListener('focusout', (e) => {
-        if (e.target.id === 'project-remaining-notes') {
-          this.saveProjectRemainingNotes(e.target.dataset.projectId, false);
         }
       });
     }
@@ -1870,7 +1855,6 @@ class InventoryApp {
       const matchSearch = !term ||
         (p.name || '').toLowerCase().includes(term) ||
         (p.description || '').toLowerCase().includes(term) ||
-        (p.remainingNotes || '').toLowerCase().includes(term) ||
         tasksText.toLowerCase().includes(term);
       return matchStatus && matchPriority && matchSearch;
     });
@@ -1921,12 +1905,10 @@ class InventoryApp {
     const elTotal = document.getElementById('stat-projects-total');
     const elActive = document.getElementById('stat-projects-active');
     const elDone = document.getElementById('stat-projects-tasks-done');
-    const elPending = document.getElementById('stat-projects-tasks-pending');
 
     if (elTotal) elTotal.textContent = projects.length;
     if (elActive) elActive.textContent = activeProjects;
     if (elDone) elDone.textContent = `${doneTasks} / ${totalTasks}`;
-    if (elPending) elPending.textContent = totalTasks - doneTasks;
   }
 
   renderProjectsList(filtered) {
@@ -1987,7 +1969,7 @@ class InventoryApp {
         <div class="card project-empty-detail">
           <i data-lucide="folder-open"></i>
           <h3>Nenhum projeto selecionado</h3>
-          <p class="text-sm text-muted">Crie um novo projeto para organizar sua lista de tarefas e acompanhar o que ainda falta fazer.</p>
+          <p class="text-sm text-muted">Crie um novo projeto para organizar sua lista de tarefas.</p>
           <button type="button" class="btn btn-primary btn-empty-new-project">
             <i data-lucide="plus"></i>
             Criar Primeiro Projeto
@@ -2011,8 +1993,6 @@ class InventoryApp {
       if (this.projectTaskFilter === 'done') return t.done;
       return true;
     });
-
-    const pendingTasks = tasks.filter(t => !t.done);
 
     const tasksHtml = filteredTasks.length === 0
       ? `<div class="project-empty-inline">${tasks.length === 0 ? 'Nenhuma tarefa adicionada ainda.' : 'Nenhuma tarefa neste filtro.'}</div>`
@@ -2039,30 +2019,6 @@ class InventoryApp {
             </button>
             <button type="button" class="btn-icon delete btn-delete-project-task"
               data-project-id="${project.id}" data-task-id="${task.id}" title="Excluir tarefa">
-              <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
-            </button>
-          </div>
-        </div>
-      `).join('');
-
-    const pendingHtml = pendingTasks.length === 0
-      ? `<div class="project-empty-inline all-done">${tasks.length === 0 ? 'Adicione tarefas ou pendências abaixo para acompanhar o que falta fazer.' : '🎉 Tudo concluído neste projeto!'}</div>`
-      : pendingTasks.map(task => `
-        <div class="project-task-item project-pending-item">
-          <button type="button" class="project-task-checkbox btn-toggle-project-task"
-            data-project-id="${project.id}" data-task-id="${task.id}" title="Concluir esta pendência">
-          </button>
-          <div class="project-task-content">
-            <div class="project-task-title">${this.escapeHtml(task.title)}</div>
-            ${this.renderTaskImagesHtml(project.id, task)}
-          </div>
-          <div class="project-task-actions">
-            <button type="button" class="btn-icon attach btn-attach-task-image"
-              data-project-id="${project.id}" data-task-id="${task.id}" title="Anexar imagem">
-              <i data-lucide="image-plus" style="width:15px;height:15px;"></i>
-            </button>
-            <button type="button" class="btn-icon delete btn-delete-project-task"
-              data-project-id="${project.id}" data-task-id="${task.id}" title="Remover pendência">
               <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
             </button>
           </div>
@@ -2110,88 +2066,42 @@ class InventoryApp {
         </div>
       </div>
 
-      <div class="project-work-grid">
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title project-tasks-header-title">
-              <i data-lucide="list-todo" style="width:18px;height:18px;color:var(--accent-purple);"></i>
-              Lista de Tarefas
-            </h3>
-            <span class="badge badge-secondary">${stats.done}/${stats.total}</span>
-          </div>
-
-          <div class="project-inline-form-wrap">
-            <form id="project-task-form" class="project-inline-form">
-              <input type="text" id="project-task-input" class="form-input" placeholder="Nova tarefa... (ou cole uma imagem)" required>
-              <button type="button" class="btn btn-secondary btn-sm project-image-attach-btn btn-attach-draft-image" data-form-key="task" title="Anexar imagem à nova tarefa">
-                <i data-lucide="image-plus"></i>
-              </button>
-              <button type="submit" class="btn btn-primary btn-sm">
-                <i data-lucide="plus"></i>
-                Adicionar
-              </button>
-            </form>
-            <div id="project-task-draft-images" class="project-draft-images ${this.pendingTaskDraftImages.task.length ? '' : 'hidden'}"></div>
-          </div>
-
-          <div class="project-task-tabs">
-            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (${stats.total})</button>
-            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'pending' ? 'active' : ''}" data-filter="pending">Pendentes (${stats.pending})</button>
-            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'done' ? 'active' : ''}" data-filter="done">Concluídas (${stats.done})</button>
-          </div>
-
-          <div id="project-tasks-list" class="project-tasks-list">
-            ${tasksHtml}
-          </div>
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title project-tasks-header-title">
+            <i data-lucide="list-todo" style="width:18px;height:18px;color:var(--accent-purple);"></i>
+            Lista de Tarefas
+          </h3>
+          <span class="badge badge-secondary">${stats.done}/${stats.total}</span>
         </div>
 
-        <div class="card project-pending-card">
-          <div class="card-header">
-            <h3 class="card-title">
-              <i data-lucide="alert-circle" style="width:18px;height:18px;color:var(--accent-amber);"></i>
-              O que ainda falta fazer
-            </h3>
-            <span class="badge ${pendingTasks.length > 0 ? 'badge-warning' : 'badge-success'}">
-              ${pendingTasks.length > 0 ? `${pendingTasks.length} pendente${pendingTasks.length > 1 ? 's' : ''}` : 'Em dia'}
-            </span>
-          </div>
+        <div class="project-inline-form-wrap">
+          <form id="project-task-form" class="project-inline-form">
+            <input type="text" id="project-task-input" class="form-input" placeholder="Nova tarefa... (ou cole uma imagem)" required>
+            <button type="button" class="btn btn-secondary btn-sm project-image-attach-btn btn-attach-draft-image" title="Anexar imagem à nova tarefa">
+              <i data-lucide="image-plus"></i>
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm">
+              <i data-lucide="plus"></i>
+              Adicionar
+            </button>
+          </form>
+          <div id="project-task-draft-images" class="project-draft-images ${this.taskDraftImages.length ? '' : 'hidden'}"></div>
+        </div>
 
-          <div class="project-inline-form-wrap">
-            <form id="project-pending-form" class="project-inline-form">
-              <input type="text" id="project-pending-input" class="form-input" placeholder="Adicionar algo que ainda falta fazer..." required>
-              <button type="button" class="btn btn-secondary btn-sm project-image-attach-btn btn-attach-draft-image" data-form-key="pending" title="Anexar imagem à pendência">
-                <i data-lucide="image-plus"></i>
-              </button>
-              <button type="submit" class="btn btn-secondary btn-sm">
-                <i data-lucide="plus"></i>
-                Incluir
-              </button>
-            </form>
-            <div id="project-pending-draft-images" class="project-draft-images ${this.pendingTaskDraftImages.pending.length ? '' : 'hidden'}"></div>
-          </div>
+        <div class="project-task-tabs">
+          <button type="button" class="project-task-tab ${this.projectTaskFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (${stats.total})</button>
+          <button type="button" class="project-task-tab ${this.projectTaskFilter === 'pending' ? 'active' : ''}" data-filter="pending">Pendentes (${stats.pending})</button>
+          <button type="button" class="project-task-tab ${this.projectTaskFilter === 'done' ? 'active' : ''}" data-filter="done">Concluídas (${stats.done})</button>
+        </div>
 
-          <div id="project-pending-list" class="project-pending-list">
-            ${pendingHtml}
-          </div>
-
-          <div class="project-pending-notes-block">
-            <div class="project-pending-notes-header">
-              <label for="project-remaining-notes">Anotações do que ainda falta fazer</label>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-save-project-notes" data-project-id="${project.id}">
-                <i data-lucide="save"></i>
-                Salvar notas
-              </button>
-            </div>
-            <textarea id="project-remaining-notes" class="form-input" data-project-id="${project.id}" rows="4" placeholder="Anote detalhes, pendências externas, bloqueios ou próximos passos...&#10;Ex: Aguardando resposta do fornecedor, falta ajustar preço final..."></textarea>
-          </div>
+        <div id="project-tasks-list" class="project-tasks-list">
+          ${tasksHtml}
         </div>
       </div>
     `;
 
-    const notesEl = document.getElementById('project-remaining-notes');
-    if (notesEl) notesEl.value = project.remainingNotes || '';
-    this.renderTaskDraftImages('task');
-    this.renderTaskDraftImages('pending');
+    this.renderTaskDraftImages();
     this.refreshIcons();
   }
 
@@ -2206,7 +2116,6 @@ class InventoryApp {
     const dueDateInput = document.getElementById('project-due-date');
     const initialTasksGroup = document.getElementById('project-initial-tasks-group');
     const initialTasksInput = document.getElementById('project-initial-tasks');
-    const remainingNotesInput = document.getElementById('project-remaining-notes-input');
 
     if (!modal) return;
 
@@ -2220,7 +2129,6 @@ class InventoryApp {
       statusInput.value = project.status || 'in_progress';
       priorityInput.value = project.priority || 'medium';
       dueDateInput.value = project.dueDate || '';
-      remainingNotesInput.value = project.remainingNotes || '';
       initialTasksGroup?.classList.add('hidden');
       if (initialTasksInput) initialTasksInput.value = '';
     } else {
@@ -2231,7 +2139,6 @@ class InventoryApp {
       statusInput.value = 'in_progress';
       priorityInput.value = 'medium';
       dueDateInput.value = '';
-      remainingNotesInput.value = '';
       initialTasksGroup?.classList.remove('hidden');
       if (initialTasksInput) initialTasksInput.value = '';
     }
@@ -2249,7 +2156,6 @@ class InventoryApp {
     const status = document.getElementById('project-status')?.value || 'in_progress';
     const priority = document.getElementById('project-priority')?.value || 'medium';
     const dueDate = document.getElementById('project-due-date')?.value || '';
-    const remainingNotes = document.getElementById('project-remaining-notes-input')?.value.trim() || '';
     const initialTasksRaw = document.getElementById('project-initial-tasks')?.value || '';
 
     if (!name) {
@@ -2267,7 +2173,6 @@ class InventoryApp {
       project.status = status;
       project.priority = priority;
       project.dueDate = dueDate;
-      project.remainingNotes = remainingNotes;
       project.updatedAt = now;
       this.selectedProjectId = project.id;
       this.showToast('Projeto atualizado com sucesso!', 'success');
@@ -2292,7 +2197,6 @@ class InventoryApp {
         priority,
         dueDate,
         tasks: initialTasks,
-        remainingNotes,
         createdAt: now,
         updatedAt: now
       };
@@ -2331,18 +2235,16 @@ class InventoryApp {
     this.showToast('Status do projeto atualizado!', 'success');
   }
 
-  handleAddProjectTask(e, inputId, successMsg, formKey = 'task') {
+  handleAddProjectTask(e) {
     e.preventDefault();
     const project = this.projects.find(p => p.id === this.selectedProjectId);
     if (!project) return;
 
-    const input = document.getElementById(inputId);
+    const input = document.getElementById('project-task-input');
     const taskTitle = input?.value.trim();
     if (!taskTitle) return;
 
-    const draftImages = Array.isArray(this.pendingTaskDraftImages[formKey])
-      ? [...this.pendingTaskDraftImages[formKey]]
-      : [];
+    const draftImages = [...this.taskDraftImages];
 
     if (!Array.isArray(project.tasks)) project.tasks = [];
     const now = new Date().toISOString();
@@ -2364,10 +2266,10 @@ class InventoryApp {
       return;
     }
 
-    this.pendingTaskDraftImages[formKey] = [];
+    this.taskDraftImages = [];
     this.renderProjectsSection();
-    this.showToast(successMsg, 'success');
-    setTimeout(() => document.getElementById(inputId)?.focus(), 30);
+    this.showToast('Tarefa adicionada ao projeto!', 'success');
+    setTimeout(() => document.getElementById('project-task-input')?.focus(), 30);
   }
 
   toggleProjectTask(projectId, taskId) {
@@ -2417,22 +2319,6 @@ class InventoryApp {
     this.showToast('Tarefa removida.', 'warning');
   }
 
-  saveProjectRemainingNotes(projectId, showFeedback = true) {
-    const project = this.projects.find(p => p.id === projectId);
-    const notesEl = document.getElementById('project-remaining-notes');
-    if (!project || !notesEl) return;
-
-    const nextValue = notesEl.value;
-    if (!showFeedback && (project.remainingNotes || '') === nextValue) return;
-
-    project.remainingNotes = nextValue;
-    project.updatedAt = new Date().toISOString();
-    this.saveData();
-    if (showFeedback) {
-      this.showToast('Notas do que ainda falta fazer salvas!', 'success');
-    }
-  }
-
   isSafeImageDataUrl(value) {
     return typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
   }
@@ -2464,12 +2350,11 @@ class InventoryApp {
     return `<div class="project-task-images">${thumbs}</div>`;
   }
 
-  renderTaskDraftImages(formKey) {
-    const containerId = formKey === 'pending' ? 'project-pending-draft-images' : 'project-task-draft-images';
-    const container = document.getElementById(containerId);
+  renderTaskDraftImages() {
+    const container = document.getElementById('project-task-draft-images');
     if (!container) return;
 
-    const images = this.pendingTaskDraftImages[formKey] || [];
+    const images = this.taskDraftImages;
     if (images.length === 0) {
       container.innerHTML = '';
       container.classList.add('hidden');
@@ -2481,7 +2366,7 @@ class InventoryApp {
       <div class="project-task-thumb" title="${this.escapeHtml(img.name || 'Imagem anexada')}">
         <img src="${img.dataUrl}" alt="${this.escapeHtml(img.name || 'Prévia da imagem')}">
         <button type="button" class="project-task-thumb-remove btn-remove-draft-image"
-          data-form-key="${formKey}" data-image-id="${img.id}" title="Remover imagem">
+          data-image-id="${img.id}" title="Remover imagem">
           <i data-lucide="x"></i>
         </button>
       </div>
@@ -2521,7 +2406,7 @@ class InventoryApp {
       if (!task) return;
       currentCount = this.getTaskImages(task).length;
     } else {
-      currentCount = (this.pendingTaskDraftImages[target.formKey] || []).length;
+      currentCount = this.taskDraftImages.length;
     }
 
     const availableSlots = MAX_IMAGES_PER_TASK - currentCount;
@@ -2548,9 +2433,8 @@ class InventoryApp {
     if (processed.length === 0) return;
 
     if (target.mode === 'draft') {
-      const key = target.formKey === 'pending' ? 'pending' : 'task';
-      this.pendingTaskDraftImages[key] = [...(this.pendingTaskDraftImages[key] || []), ...processed];
-      this.renderTaskDraftImages(key);
+      this.taskDraftImages = [...this.taskDraftImages, ...processed];
+      this.renderTaskDraftImages();
       this.showToast(
         processed.length === 1 ? 'Imagem pronta para anexar à tarefa!' : `${processed.length} imagens prontas para anexar!`,
         'success'
@@ -2640,10 +2524,9 @@ class InventoryApp {
     });
   }
 
-  removeDraftTaskImage(formKey, imageId) {
-    const key = formKey === 'pending' ? 'pending' : 'task';
-    this.pendingTaskDraftImages[key] = (this.pendingTaskDraftImages[key] || []).filter(img => img.id !== imageId);
-    this.renderTaskDraftImages(key);
+  removeDraftTaskImage(imageId) {
+    this.taskDraftImages = this.taskDraftImages.filter(img => img.id !== imageId);
+    this.renderTaskDraftImages();
   }
 
   deleteTaskImage(projectId, taskId, imageId) {
