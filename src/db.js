@@ -17,7 +17,8 @@ const EMPTY_DATA = {
   rentalProducts: [],
   rentals: [],
   loans: [],
-  watchlist: []
+  watchlist: [],
+  projects: []
 };
 
 /**
@@ -50,18 +51,19 @@ export async function fetchData() {
  * Salva/sincroniza todos os dados do usuário autenticado no Supabase.
  * Usa UPSERT para criar ou atualizar a linha.
  * @param {string} userId - UUID do usuário autenticado
- * @param {object} payload - { products, sales, rentalProducts, rentalLosses, rentals, loans, watchlist }
+ * @param {object} payload - { products, sales, rentalProducts, rentalLosses, rentals, loans, watchlist, projects }
  * @returns {Promise<{ success: boolean, error: string|null }>}
  */
 export async function syncData(userId, payload) {
   const dataToSave = {
     products:       Array.isArray(payload.products)       ? payload.products       : [],
     sales:          Array.isArray(payload.sales)          ? payload.sales          : [],
-    rentalLosses: Array.isArray(payload.rentalLosses) ? payload.rentalLosses : [],
+    rentalLosses:   Array.isArray(payload.rentalLosses)   ? payload.rentalLosses   : [],
     rentalProducts: Array.isArray(payload.rentalProducts) ? payload.rentalProducts : [],
     rentals:        Array.isArray(payload.rentals)        ? payload.rentals        : [],
     loans:          Array.isArray(payload.loans)          ? payload.loans          : [],
-    watchlist:      Array.isArray(payload.watchlist)      ? payload.watchlist      : []
+    watchlist:      Array.isArray(payload.watchlist)      ? payload.watchlist      : [],
+    projects:       Array.isArray(payload.projects)       ? payload.projects       : []
   };
 
   const { error } = await supabaseClient

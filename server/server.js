@@ -110,7 +110,8 @@ app.post('/api/auth/register', async (req, res) => {
       rentalProducts: [],
       rentals: [],
       loans: [],
-      watchlist: []
+      watchlist: [],
+      projects: []
     });
     db.prepare('INSERT INTO user_data (user_id, data_json, updated_at) VALUES (?, ?, ?)').run(userId, initialData, now);
 
@@ -183,7 +184,8 @@ app.get('/api/data', authenticateToken, (req, res) => {
         rentalProducts: [],
         rentals: [],
         loans: [],
-        watchlist: []
+        watchlist: [],
+        projects: []
       });
     }
 
@@ -201,7 +203,7 @@ app.get('/api/data', authenticateToken, (req, res) => {
 // Sincronizar / Salvar todos os dados do usuário logado
 app.post('/api/data/sync', authenticateToken, (req, res) => {
   try {
-    const { products, sales, rentalProducts, rentalLosses, rentals, loans, watchlist } = req.body;
+    const { products, sales, rentalProducts, rentalLosses, rentals, loans, watchlist, projects } = req.body;
 
     const dataToSave = {
       products: Array.isArray(products) ? products : [],
@@ -210,7 +212,8 @@ app.post('/api/data/sync', authenticateToken, (req, res) => {
       rentalProducts: Array.isArray(rentalProducts) ? rentalProducts : [],
       rentals: Array.isArray(rentals) ? rentals : [],
       loans: Array.isArray(loans) ? loans : [],
-      watchlist: Array.isArray(watchlist) ? watchlist : []
+      watchlist: Array.isArray(watchlist) ? watchlist : [],
+      projects: Array.isArray(projects) ? projects : []
     };
 
     const dataJson = JSON.stringify(dataToSave);

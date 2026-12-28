@@ -16,6 +16,7 @@ class InventoryApp {
       RENTALS: 'estoquepro_rentals',
       LOANS: 'estoquepro_loans',
       WATCHLIST: 'estoquepro_watchlist',
+      PROJECTS: 'estoquepro_projects',
       SERVER_URL: 'estoquepro_server_url',
       AUTH_TOKEN: 'estoquepro_auth_token',
       USER: 'estoquepro_user'
@@ -28,6 +29,9 @@ class InventoryApp {
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
+    this.projects = [];
+    this.selectedProjectId = null;
+    this.projectTaskFilter = 'all';
     this.charts = {};
     this.currentSection = 'dashboard';
     this.deleteTargetId = null;
@@ -179,6 +183,78 @@ class InventoryApp {
         if (editBtn) this.openWatchlistModal(editBtn.dataset.id);
         if (deleteBtn) this.deleteWatchlistItem(deleteBtn.dataset.id);
         if (stockBtn) this.moveWatchlistItemToStock(stockBtn.dataset.id);
+      });
+    }
+
+    // Projects Filters & Modal
+    document.getElementById('projects-status-filter')?.addEventListener('change', () => this.renderProjectsSection());
+    document.getElementById('projects-priority-filter')?.addEventListener('change', () => this.renderProjectsSection());
+    document.getElementById('projects-sort')?.addEventListener('change', () => this.renderProjectsSection());
+    document.getElementById('btn-new-project')?.addEventListener('click', () => this.openProjectModal());
+    document.getElementById('btn-close-project-modal')?.addEventListener('click', () => this.closeModal('project-modal'));
+    document.getElementById('btn-cancel-project')?.addEventListener('click', () => this.closeModal('project-modal'));
+    document.getElementById('project-form')?.addEventListener('submit', (e) => this.handleProjectSubmit(e));
+
+    // Projects List Delegation
+    document.getElementById('projects-list')?.addEventListener('click', (e) => {
+      const card = e.target.closest('.project-card');
+      if (card) {
+        this.selectedProjectId = card.dataset.id;
+        this.projectTaskFilter = 'all';
+        this.renderProjectsSection();
+      }
+    });
+
+    // Project Detail Panel Delegation
+    const projectDetailPanel = document.getElementById('project-detail-panel');
+    if (projectDetailPanel) {
+      projectDetailPanel.addEventListener('click', (e) => {
+        const newProjectBtn = e.target.closest('.btn-empty-new-project');
+        if (newProjectBtn) return this.openProjectModal();
+
+        const editProjectBtn = e.target.closest('.btn-edit-project');
+        if (editProjectBtn) return this.openProjectModal(editProjectBtn.dataset.id);
+
+        const deleteProjectBtn = e.target.closest('.btn-delete-project');
+        if (deleteProjectBtn) return this.deleteProject(deleteProjectBtn.dataset.id);
+
+        const tabBtn = e.target.closest('.project-task-tab');
+        if (tabBtn) {
+          this.projectTaskFilter = tabBtn.dataset.filter || 'all';
+          return this.renderProjectDetail(this.projects.find(p => p.id === this.selectedProjectId));
+        }
+
+        const toggleTaskBtn = e.target.closest('.btn-toggle-project-task');
+        if (toggleTaskBtn) return this.toggleProjectTask(toggleTaskBtn.dataset.projectId, toggleTaskBtn.dataset.taskId);
+
+        const editTaskBtn = e.target.closest('.btn-edit-project-task');
+        if (editTaskBtn) return this.editProjectTask(editTaskBtn.dataset.projectId, editTaskBtn.dataset.taskId);
+
+        const deleteTaskBtn = e.target.closest('.btn-delete-project-task');
+        if (deleteTaskBtn) return this.deleteProjectTask(deleteTaskBtn.dataset.projectId, deleteTaskBtn.dataset.taskId);
+
+        const saveNotesBtn = e.target.closest('#btn-save-project-notes');
+        if (saveNotesBtn) return this.saveProjectRemainingNotes(saveNotesBtn.dataset.projectId, true);
+      });
+
+      projectDetailPanel.addEventListener('submit', (e) => {
+        if (e.target.id === 'project-task-form') {
+          this.handleAddProjectTask(e, 'project-task-input', 'Tarefa adicionada ao projeto!');
+        } else if (e.target.id === 'project-pending-form') {
+          this.handleAddProjectTask(e, 'project-pending-input', 'Pendência adicionada em "O que ainda falta fazer"!');
+        }
+      });
+
+      projectDetailPanel.addEventListener('change', (e) => {
+        if (e.target.id === 'project-detail-status') {
+          this.updateProjectStatus(e.target.dataset.id, e.target.value);
+        }
+      });
+
+      projectDetailPanel.addEventListener('focusout', (e) => {
+        if (e.target.id === 'project-remaining-notes') {
+          this.saveProjectRemainingNotes(e.target.dataset.projectId, false);
+        }
       });
     }
 
@@ -418,7 +494,8 @@ class InventoryApp {
       reports: 'Relatórios',
       rental: 'Aluguel',
       loans: 'Empréstimos',
-      watchlist: 'Lista de Observação'
+      watchlist: 'Lista de Observação',
+      projects: 'Projetos'
     };
     const titleEl = document.getElementById('section-title');
     if (titleEl) titleEl.textContent = titles[sectionId] || 'Dashboard';
@@ -449,6 +526,9 @@ class InventoryApp {
       case 'loans':
         this.renderLoansSection();
         break;
+      case 'projects':
+        this.renderProjectsSection();
+        break;
     }
     this.refreshIcons();
   }
@@ -464,6 +544,7 @@ class InventoryApp {
       this.loadRentalLosses(JSON.parse(localStorage.getItem(this.STORAGE_KEYS.RENTAL_LOSSES)));
       this.loans = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.LOANS)) || [];
       this.watchlist = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.WATCHLIST)) || [];
+      this.projects = JSON.parse(localStorage.getItem(this.STORAGE_KEYS.PROJECTS)) || [];
     } catch {
       this.products = [];
       this.sales = [];
@@ -472,6 +553,7 @@ class InventoryApp {
       this.rentals = [];
       this.loans = [];
       this.watchlist = [];
+      this.projects = [];
     }
   }
 
@@ -483,6 +565,7 @@ class InventoryApp {
     localStorage.setItem(this.STORAGE_KEYS.RENTALS, JSON.stringify(this.rentals));
     localStorage.setItem(this.STORAGE_KEYS.LOANS, JSON.stringify(this.loans));
     localStorage.setItem(this.STORAGE_KEYS.WATCHLIST, JSON.stringify(this.watchlist));
+    localStorage.setItem(this.STORAGE_KEYS.PROJECTS, JSON.stringify(this.projects));
 
     if (syncToServer) {
       this.syncDataToServer();
@@ -735,6 +818,7 @@ class InventoryApp {
         this.loadRentalLosses(data.rentalLosses);
         this.loans = Array.isArray(data.loans) ? data.loans : [];
         this.watchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
+        this.projects = Array.isArray(data.projects) ? data.projects : [];
 
         this.saveData(false); // Salva no cache local sem disparar sync novamente
         this.renderCurrentSection();
@@ -755,7 +839,8 @@ class InventoryApp {
         rentalLosses: this.rentalLosses,
         rentals: this.rentals,
         loans: this.loans,
-        watchlist: this.watchlist
+        watchlist: this.watchlist,
+        projects: this.projects
       });
     } catch (e) {
       console.warn('[Supabase] Erro ao sincronizar com banco:', e);
@@ -773,7 +858,8 @@ class InventoryApp {
       rentalLosses: this.rentalLosses,
       rentals: this.rentals,
       loans: this.loans,
-      watchlist: this.watchlist
+      watchlist: this.watchlist,
+      projects: this.projects
     };
 
     const jsonStr = JSON.stringify(data, null, 2);
@@ -821,7 +907,7 @@ class InventoryApp {
     reader.onload = (event) => {
       try {
         const parsed = JSON.parse(event.target.result);
-        if (parsed && (Array.isArray(parsed.products) || Array.isArray(parsed.rentalProducts) || Array.isArray(parsed.loans) || Array.isArray(parsed.watchlist))) {
+        if (parsed && (Array.isArray(parsed.products) || Array.isArray(parsed.rentalProducts) || Array.isArray(parsed.loans) || Array.isArray(parsed.watchlist) || Array.isArray(parsed.projects))) {
           this.products = Array.isArray(parsed.products) ? parsed.products : [];
           this.sales = Array.isArray(parsed.sales) ? parsed.sales : [];
           this.rentalProducts = Array.isArray(parsed.rentalProducts) ? parsed.rentalProducts : [];
@@ -829,6 +915,7 @@ class InventoryApp {
           this.loadRentalLosses(parsed.rentalLosses);
           this.loans = Array.isArray(parsed.loans) ? parsed.loans : [];
           this.watchlist = Array.isArray(parsed.watchlist) ? parsed.watchlist : [];
+          this.projects = Array.isArray(parsed.projects) ? parsed.projects : [];
           this.saveData();
           this.renderCurrentSection();
           this.showToast('Dados carregados com sucesso a partir do arquivo do PC!', 'success');
@@ -851,6 +938,7 @@ class InventoryApp {
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
+    this.projects = [];
     this.saveData();
   }
 
@@ -1390,6 +1478,7 @@ class InventoryApp {
     this.rentals = [];
     this.loans = [];
     this.watchlist = [];
+    this.projects = [];
     this.saveData();
     this.closeModal('clear-modal');
     this.renderCurrentSection();
@@ -1643,6 +1732,585 @@ class InventoryApp {
     this.saveData();
     this.renderWatchlistTable();
     this.showToast('Item enviado para o estoque com sucesso!', 'success');
+  }
+
+  // ============ PROJECTS ============
+
+  getProjectStatusMeta(status) {
+    switch (status) {
+      case 'planning': return { label: 'Planejamento', className: 'badge-secondary' };
+      case 'paused': return { label: 'Pausado', className: 'badge-warning' };
+      case 'completed': return { label: 'Concluído', className: 'badge-success' };
+      default: return { label: 'Em andamento', className: 'badge-info' };
+    }
+  }
+
+  getProjectPriorityMeta(priority) {
+    if (priority === 'high') return { label: 'Alta', className: 'badge-danger' };
+    if (priority === 'low') return { label: 'Baixa', className: 'badge-secondary' };
+    return { label: 'Média', className: 'badge-warning' };
+  }
+
+  getProjectStats(project) {
+    const tasks = Array.isArray(project?.tasks) ? project.tasks : [];
+    const total = tasks.length;
+    const done = tasks.filter(t => t.done).length;
+    const pending = total - done;
+    const progress = total === 0 ? (project?.status === 'completed' ? 100 : 0) : Math.round((done / total) * 100);
+    return { total, done, pending, progress };
+  }
+
+  formatShortDate(dateStr) {
+    if (!dateStr) return '';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  isProjectOverdue(project) {
+    if (!project?.dueDate || project.status === 'completed') return false;
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    return project.dueDate < todayStr;
+  }
+
+  getFilteredProjects(searchTerm = '') {
+    const statusFilter = document.getElementById('projects-status-filter')?.value || 'all';
+    const priorityFilter = document.getElementById('projects-priority-filter')?.value || 'all';
+    const sortVal = document.getElementById('projects-sort')?.value || 'recent';
+    const term = (searchTerm || document.getElementById('global-search')?.value || '').trim().toLowerCase();
+
+    const filtered = (this.projects || []).filter(p => {
+      const matchStatus = statusFilter === 'all' || p.status === statusFilter;
+      const matchPriority = priorityFilter === 'all' || p.priority === priorityFilter;
+      const tasksText = (Array.isArray(p.tasks) ? p.tasks : []).map(t => t.title || '').join(' ');
+      const matchSearch = !term ||
+        (p.name || '').toLowerCase().includes(term) ||
+        (p.description || '').toLowerCase().includes(term) ||
+        (p.remainingNotes || '').toLowerCase().includes(term) ||
+        tasksText.toLowerCase().includes(term);
+      return matchStatus && matchPriority && matchSearch;
+    });
+
+    filtered.sort((a, b) => {
+      if (sortVal === 'name-asc') return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+      if (sortVal === 'progress-desc') return this.getProjectStats(b).progress - this.getProjectStats(a).progress;
+      if (sortVal === 'due-date') {
+        const da = a.dueDate || '9999-12-31';
+        const db = b.dueDate || '9999-12-31';
+        return da.localeCompare(db);
+      }
+      return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
+    });
+
+    return filtered;
+  }
+
+  renderProjectsSection(searchTerm = '') {
+    this.renderProjectsSummary();
+    const filtered = this.getFilteredProjects(searchTerm);
+
+    if (filtered.length > 0 && !filtered.some(p => p.id === this.selectedProjectId)) {
+      this.selectedProjectId = filtered[0].id;
+    } else if (filtered.length === 0) {
+      this.selectedProjectId = null;
+    }
+
+    this.renderProjectsList(filtered);
+    const selected = this.projects.find(p => p.id === this.selectedProjectId) || null;
+    this.renderProjectDetail(selected);
+    this.refreshIcons();
+  }
+
+  renderProjectsSummary() {
+    const projects = Array.isArray(this.projects) ? this.projects : [];
+    let totalTasks = 0;
+    let doneTasks = 0;
+    let activeProjects = 0;
+
+    projects.forEach(p => {
+      if (p.status === 'in_progress') activeProjects++;
+      const s = this.getProjectStats(p);
+      totalTasks += s.total;
+      doneTasks += s.done;
+    });
+
+    const elTotal = document.getElementById('stat-projects-total');
+    const elActive = document.getElementById('stat-projects-active');
+    const elDone = document.getElementById('stat-projects-tasks-done');
+    const elPending = document.getElementById('stat-projects-tasks-pending');
+
+    if (elTotal) elTotal.textContent = projects.length;
+    if (elActive) elActive.textContent = activeProjects;
+    if (elDone) elDone.textContent = `${doneTasks} / ${totalTasks}`;
+    if (elPending) elPending.textContent = totalTasks - doneTasks;
+  }
+
+  renderProjectsList(filtered) {
+    const listEl = document.getElementById('projects-list');
+    const countEl = document.getElementById('projects-list-count');
+    if (countEl) countEl.textContent = filtered.length;
+    if (!listEl) return;
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div class="project-empty-inline">Nenhum projeto encontrado.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(project => {
+      const status = this.getProjectStatusMeta(project.status);
+      const priority = this.getProjectPriorityMeta(project.priority);
+      const stats = this.getProjectStats(project);
+      const isSelected = project.id === this.selectedProjectId;
+      const overdue = this.isProjectOverdue(project);
+      const fillClass = project.status === 'completed' || (stats.total > 0 && stats.pending === 0)
+        ? 'completed'
+        : (project.status === 'paused' ? 'paused' : '');
+      const dueHtml = project.dueDate
+        ? `<span class="project-due-chip ${overdue ? 'overdue' : ''}"><i data-lucide="calendar"></i>${this.formatShortDate(project.dueDate)}</span>`
+        : '';
+
+      return `
+        <button type="button" class="project-card ${isSelected ? 'active' : ''}" data-id="${project.id}">
+          <div class="project-card-top">
+            <span class="project-card-title">${this.escapeHtml(project.name)}</span>
+          </div>
+          ${project.description ? `<p class="project-card-desc">${this.escapeHtml(project.description)}</p>` : ''}
+          <div class="project-badges-row">
+            <span class="badge ${status.className}">${status.label}</span>
+            <span class="badge ${priority.className}">${priority.label}</span>
+            ${dueHtml}
+          </div>
+          <div class="project-progress">
+            <div class="project-progress-bar">
+              <div class="project-progress-fill ${fillClass}" style="width: ${stats.progress}%;"></div>
+            </div>
+            <div class="project-progress-meta">
+              <span><strong>${stats.done}/${stats.total}</strong> tarefas (${stats.progress}%)</span>
+              <span>${stats.pending > 0 ? `Faltam ${stats.pending}` : (stats.total > 0 ? 'Tudo feito' : 'Sem tarefas')}</span>
+            </div>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+
+  renderProjectDetail(project) {
+    const panel = document.getElementById('project-detail-panel');
+    if (!panel) return;
+
+    if (!project) {
+      panel.innerHTML = `
+        <div class="card project-empty-detail">
+          <i data-lucide="folder-open"></i>
+          <h3>Nenhum projeto selecionado</h3>
+          <p class="text-sm text-muted">Crie um novo projeto para organizar sua lista de tarefas e acompanhar o que ainda falta fazer.</p>
+          <button type="button" class="btn btn-primary btn-empty-new-project">
+            <i data-lucide="plus"></i>
+            Criar Primeiro Projeto
+          </button>
+        </div>
+      `;
+      this.refreshIcons();
+      return;
+    }
+
+    const tasks = Array.isArray(project.tasks) ? project.tasks : [];
+    const stats = this.getProjectStats(project);
+    const priority = this.getProjectPriorityMeta(project.priority);
+    const overdue = this.isProjectOverdue(project);
+    const fillClass = project.status === 'completed' || (stats.total > 0 && stats.pending === 0)
+      ? 'completed'
+      : (project.status === 'paused' ? 'paused' : '');
+
+    const filteredTasks = tasks.filter(t => {
+      if (this.projectTaskFilter === 'pending') return !t.done;
+      if (this.projectTaskFilter === 'done') return t.done;
+      return true;
+    });
+
+    const pendingTasks = tasks.filter(t => !t.done);
+
+    const tasksHtml = filteredTasks.length === 0
+      ? `<div class="project-empty-inline">${tasks.length === 0 ? 'Nenhuma tarefa adicionada ainda.' : 'Nenhuma tarefa neste filtro.'}</div>`
+      : filteredTasks.map(task => `
+        <div class="project-task-item ${task.done ? 'done' : ''}">
+          <button type="button" class="project-task-checkbox ${task.done ? 'checked' : ''} btn-toggle-project-task"
+            data-project-id="${project.id}" data-task-id="${task.id}"
+            title="${task.done ? 'Marcar como pendente' : 'Marcar como concluída'}">
+            ${task.done ? '<i data-lucide="check"></i>' : ''}
+          </button>
+          <div class="project-task-content">
+            <div class="project-task-title">${this.escapeHtml(task.title)}</div>
+            ${task.done && task.completedAt ? `<div class="project-task-meta">Concluída em ${this.formatDate(task.completedAt)}</div>` : ''}
+          </div>
+          <div class="project-task-actions">
+            <button type="button" class="btn-icon edit btn-edit-project-task"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Editar tarefa">
+              <i data-lucide="edit-3" style="width:15px;height:15px;"></i>
+            </button>
+            <button type="button" class="btn-icon delete btn-delete-project-task"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Excluir tarefa">
+              <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+    const pendingHtml = pendingTasks.length === 0
+      ? `<div class="project-empty-inline all-done">${tasks.length === 0 ? 'Adicione tarefas ou pendências abaixo para acompanhar o que falta fazer.' : '🎉 Tudo concluído neste projeto!'}</div>`
+      : pendingTasks.map(task => `
+        <div class="project-task-item project-pending-item">
+          <button type="button" class="project-task-checkbox btn-toggle-project-task"
+            data-project-id="${project.id}" data-task-id="${task.id}" title="Concluir esta pendência">
+          </button>
+          <div class="project-task-content">
+            <div class="project-task-title">${this.escapeHtml(task.title)}</div>
+          </div>
+          <div class="project-task-actions">
+            <button type="button" class="btn-icon delete btn-delete-project-task"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Remover pendência">
+              <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+    panel.innerHTML = `
+      <div class="card">
+        <div class="project-detail-header">
+          <div class="project-detail-title-wrap">
+            <h2 class="project-detail-title">${this.escapeHtml(project.name)}</h2>
+            ${project.description ? `<p class="project-detail-desc">${this.escapeHtml(project.description)}</p>` : ''}
+            <div class="project-badges-row" style="margin-bottom:0;">
+              <span class="badge ${priority.className}">Prioridade ${priority.label}</span>
+              ${project.dueDate ? `<span class="project-due-chip ${overdue ? 'overdue' : ''}"><i data-lucide="calendar"></i>Prazo: ${this.formatShortDate(project.dueDate)}${overdue ? ' (atrasado)' : ''}</span>` : ''}
+              <span class="project-due-chip"><i data-lucide="clock"></i>Atualizado: ${this.formatDate(project.updatedAt || project.createdAt)}</span>
+            </div>
+          </div>
+          <div class="project-detail-actions">
+            <select id="project-detail-status" class="form-select project-status-select" data-id="${project.id}">
+              <option value="planning" ${project.status === 'planning' ? 'selected' : ''}>Planejamento</option>
+              <option value="in_progress" ${project.status === 'in_progress' ? 'selected' : ''}>Em andamento</option>
+              <option value="paused" ${project.status === 'paused' ? 'selected' : ''}>Pausado</option>
+              <option value="completed" ${project.status === 'completed' ? 'selected' : ''}>Concluído</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm btn-edit-project" data-id="${project.id}">
+              <i data-lucide="edit-3"></i>
+              Editar
+            </button>
+            <button type="button" class="btn btn-danger btn-sm btn-delete-project" data-id="${project.id}">
+              <i data-lucide="trash-2"></i>
+              Excluir
+            </button>
+          </div>
+        </div>
+
+        <div class="project-progress">
+          <div class="project-progress-bar large">
+            <div class="project-progress-fill ${fillClass}" style="width: ${stats.progress}%;"></div>
+          </div>
+          <div class="project-progress-meta">
+            <span>Progresso geral: <strong>${stats.progress}%</strong> (${stats.done} de ${stats.total} tarefas concluídas)</span>
+            <span>${stats.pending > 0 ? `<strong class="text-warning">${stats.pending} pendente${stats.pending > 1 ? 's' : ''}</strong>` : (stats.total > 0 ? '<strong class="text-emerald">Projeto concluído</strong>' : 'Adicione tarefas abaixo')}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="project-work-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title project-tasks-header-title">
+              <i data-lucide="list-todo" style="width:18px;height:18px;color:var(--accent-purple);"></i>
+              Lista de Tarefas
+            </h3>
+            <span class="badge badge-secondary">${stats.done}/${stats.total}</span>
+          </div>
+
+          <form id="project-task-form" class="project-inline-form">
+            <input type="text" id="project-task-input" class="form-input" placeholder="Nova tarefa..." required>
+            <button type="submit" class="btn btn-primary btn-sm">
+              <i data-lucide="plus"></i>
+              Adicionar
+            </button>
+          </form>
+
+          <div class="project-task-tabs">
+            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (${stats.total})</button>
+            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'pending' ? 'active' : ''}" data-filter="pending">Pendentes (${stats.pending})</button>
+            <button type="button" class="project-task-tab ${this.projectTaskFilter === 'done' ? 'active' : ''}" data-filter="done">Concluídas (${stats.done})</button>
+          </div>
+
+          <div id="project-tasks-list" class="project-tasks-list">
+            ${tasksHtml}
+          </div>
+        </div>
+
+        <div class="card project-pending-card">
+          <div class="card-header">
+            <h3 class="card-title">
+              <i data-lucide="alert-circle" style="width:18px;height:18px;color:var(--accent-amber);"></i>
+              O que ainda falta fazer
+            </h3>
+            <span class="badge ${pendingTasks.length > 0 ? 'badge-warning' : 'badge-success'}">
+              ${pendingTasks.length > 0 ? `${pendingTasks.length} pendente${pendingTasks.length > 1 ? 's' : ''}` : 'Em dia'}
+            </span>
+          </div>
+
+          <form id="project-pending-form" class="project-inline-form">
+            <input type="text" id="project-pending-input" class="form-input" placeholder="Adicionar algo que ainda falta fazer..." required>
+            <button type="submit" class="btn btn-secondary btn-sm">
+              <i data-lucide="plus"></i>
+              Incluir
+            </button>
+          </form>
+
+          <div id="project-pending-list" class="project-pending-list">
+            ${pendingHtml}
+          </div>
+
+          <div class="project-pending-notes-block">
+            <div class="project-pending-notes-header">
+              <label for="project-remaining-notes">Anotações do que ainda falta fazer</label>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-save-project-notes" data-project-id="${project.id}">
+                <i data-lucide="save"></i>
+                Salvar notas
+              </button>
+            </div>
+            <textarea id="project-remaining-notes" class="form-input" data-project-id="${project.id}" rows="4" placeholder="Anote detalhes, pendências externas, bloqueios ou próximos passos...&#10;Ex: Aguardando resposta do fornecedor, falta ajustar preço final..."></textarea>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const notesEl = document.getElementById('project-remaining-notes');
+    if (notesEl) notesEl.value = project.remainingNotes || '';
+    this.refreshIcons();
+  }
+
+  openProjectModal(id = null) {
+    const modal = document.getElementById('project-modal');
+    const title = document.getElementById('project-modal-title');
+    const idInput = document.getElementById('project-id');
+    const nameInput = document.getElementById('project-name');
+    const descInput = document.getElementById('project-description');
+    const statusInput = document.getElementById('project-status');
+    const priorityInput = document.getElementById('project-priority');
+    const dueDateInput = document.getElementById('project-due-date');
+    const initialTasksGroup = document.getElementById('project-initial-tasks-group');
+    const initialTasksInput = document.getElementById('project-initial-tasks');
+    const remainingNotesInput = document.getElementById('project-remaining-notes-input');
+
+    if (!modal) return;
+
+    if (id) {
+      const project = this.projects.find(p => p.id === id);
+      if (!project) return;
+      if (title) title.textContent = 'Editar Projeto';
+      idInput.value = project.id;
+      nameInput.value = project.name || '';
+      descInput.value = project.description || '';
+      statusInput.value = project.status || 'in_progress';
+      priorityInput.value = project.priority || 'medium';
+      dueDateInput.value = project.dueDate || '';
+      remainingNotesInput.value = project.remainingNotes || '';
+      initialTasksGroup?.classList.add('hidden');
+      if (initialTasksInput) initialTasksInput.value = '';
+    } else {
+      if (title) title.textContent = 'Novo Projeto';
+      idInput.value = '';
+      nameInput.value = '';
+      descInput.value = '';
+      statusInput.value = 'in_progress';
+      priorityInput.value = 'medium';
+      dueDateInput.value = '';
+      remainingNotesInput.value = '';
+      initialTasksGroup?.classList.remove('hidden');
+      if (initialTasksInput) initialTasksInput.value = '';
+    }
+
+    modal.classList.remove('hidden');
+    this.refreshIcons();
+    setTimeout(() => nameInput?.focus(), 50);
+  }
+
+  handleProjectSubmit(e) {
+    e.preventDefault();
+    const id = document.getElementById('project-id')?.value.trim();
+    const name = document.getElementById('project-name')?.value.trim();
+    const description = document.getElementById('project-description')?.value.trim() || '';
+    const status = document.getElementById('project-status')?.value || 'in_progress';
+    const priority = document.getElementById('project-priority')?.value || 'medium';
+    const dueDate = document.getElementById('project-due-date')?.value || '';
+    const remainingNotes = document.getElementById('project-remaining-notes-input')?.value.trim() || '';
+    const initialTasksRaw = document.getElementById('project-initial-tasks')?.value || '';
+
+    if (!name) {
+      this.showToast('Informe o nome do projeto.', 'error');
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    if (id) {
+      const project = this.projects.find(p => p.id === id);
+      if (!project) return;
+      project.name = name;
+      project.description = description;
+      project.status = status;
+      project.priority = priority;
+      project.dueDate = dueDate;
+      project.remainingNotes = remainingNotes;
+      project.updatedAt = now;
+      this.selectedProjectId = project.id;
+      this.showToast('Projeto atualizado com sucesso!', 'success');
+    } else {
+      const initialTasks = initialTasksRaw
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(taskTitle => ({
+          id: this.generateId(),
+          title: taskTitle,
+          done: false,
+          createdAt: now,
+          completedAt: null
+        }));
+
+      const newProject = {
+        id: this.generateId(),
+        name,
+        description,
+        status,
+        priority,
+        dueDate,
+        tasks: initialTasks,
+        remainingNotes,
+        createdAt: now,
+        updatedAt: now
+      };
+      this.projects.unshift(newProject);
+      this.selectedProjectId = newProject.id;
+      this.projectTaskFilter = 'all';
+      this.showToast('Projeto criado com sucesso!', 'success');
+    }
+
+    this.saveData();
+    this.closeModal('project-modal');
+    this.renderProjectsSection();
+  }
+
+  deleteProject(id) {
+    const project = this.projects.find(p => p.id === id);
+    if (!project) return;
+    if (!confirm(`Deseja realmente excluir o projeto "${project.name}" e todas as suas tarefas?`)) return;
+
+    this.projects = this.projects.filter(p => p.id !== id);
+    if (this.selectedProjectId === id) {
+      this.selectedProjectId = this.projects[0]?.id || null;
+    }
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast('Projeto excluído com sucesso!', 'success');
+  }
+
+  updateProjectStatus(id, status) {
+    const project = this.projects.find(p => p.id === id);
+    if (!project) return;
+    project.status = status;
+    project.updatedAt = new Date().toISOString();
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast('Status do projeto atualizado!', 'success');
+  }
+
+  handleAddProjectTask(e, inputId, successMsg) {
+    e.preventDefault();
+    const project = this.projects.find(p => p.id === this.selectedProjectId);
+    if (!project) return;
+
+    const input = document.getElementById(inputId);
+    const taskTitle = input?.value.trim();
+    if (!taskTitle) return;
+
+    if (!Array.isArray(project.tasks)) project.tasks = [];
+    const now = new Date().toISOString();
+    project.tasks.push({
+      id: this.generateId(),
+      title: taskTitle,
+      done: false,
+      createdAt: now,
+      completedAt: null
+    });
+    project.updatedAt = now;
+
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast(successMsg, 'success');
+    setTimeout(() => document.getElementById(inputId)?.focus(), 30);
+  }
+
+  toggleProjectTask(projectId, taskId) {
+    const project = this.projects.find(p => p.id === projectId);
+    if (!project || !Array.isArray(project.tasks)) return;
+    const task = project.tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    const now = new Date().toISOString();
+    task.done = !task.done;
+    task.completedAt = task.done ? now : null;
+    project.updatedAt = now;
+
+    this.saveData();
+    this.renderProjectsSection();
+  }
+
+  editProjectTask(projectId, taskId) {
+    const project = this.projects.find(p => p.id === projectId);
+    if (!project || !Array.isArray(project.tasks)) return;
+    const task = project.tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    const updatedTitle = prompt('Editar tarefa:', task.title);
+    if (updatedTitle === null) return;
+    const trimmed = updatedTitle.trim();
+    if (!trimmed) {
+      this.showToast('O título da tarefa não pode ficar vazio.', 'warning');
+      return;
+    }
+
+    task.title = trimmed;
+    project.updatedAt = new Date().toISOString();
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast('Tarefa atualizada!', 'success');
+  }
+
+  deleteProjectTask(projectId, taskId) {
+    const project = this.projects.find(p => p.id === projectId);
+    if (!project || !Array.isArray(project.tasks)) return;
+
+    project.tasks = project.tasks.filter(t => t.id !== taskId);
+    project.updatedAt = new Date().toISOString();
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast('Tarefa removida.', 'warning');
+  }
+
+  saveProjectRemainingNotes(projectId, showFeedback = true) {
+    const project = this.projects.find(p => p.id === projectId);
+    const notesEl = document.getElementById('project-remaining-notes');
+    if (!project || !notesEl) return;
+
+    const nextValue = notesEl.value;
+    if (!showFeedback && (project.remainingNotes || '') === nextValue) return;
+
+    project.remainingNotes = nextValue;
+    project.updatedAt = new Date().toISOString();
+    this.saveData();
+    if (showFeedback) {
+      this.showToast('Notas do que ainda falta fazer salvas!', 'success');
+    }
   }
 
   // ============ ACCESS DATA & REFUNDS ============
@@ -2134,6 +2802,8 @@ class InventoryApp {
       this.renderSalesHistory(term);
     } else if (this.currentSection === 'watchlist') {
       this.renderWatchlistTable(term);
+    } else if (this.currentSection === 'projects') {
+      this.renderProjectsSection(term);
     } else if (term.length >= 2) {
       this.navigateTo('products');
       setTimeout(() => this.renderProductsTable(term), 50);
@@ -3217,6 +3887,15 @@ class InventoryApp {
       hour: '2-digit',
       minute: '2-digit'
     });
+  }
+
+  escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   refreshIcons() {
