@@ -32,6 +32,9 @@ class InventoryApp {
     this.projects = [];
     this.selectedProjectId = null;
     this.projectTaskFilter = 'all';
+    this.taskImageTarget = null;
+    this.pendingTaskDraftImages = { task: [], pending: [] };
+    this.imagePreviewState = null;
     this.charts = {};
     this.currentSection = 'dashboard';
     this.deleteTargetId = null;
@@ -195,10 +198,28 @@ class InventoryApp {
     document.getElementById('btn-cancel-project')?.addEventListener('click', () => this.closeModal('project-modal'));
     document.getElementById('project-form')?.addEventListener('submit', (e) => this.handleProjectSubmit(e));
 
+    // Project Task Image Picker & Preview Modal
+    document.getElementById('project-task-image-input')?.addEventListener('change', (e) => this.handleTaskImageInputChange(e));
+    document.getElementById('btn-close-project-image-modal')?.addEventListener('click', () => this.closeModal('project-image-modal'));
+    document.getElementById('btn-prev-project-image')?.addEventListener('click', () => this.navigateProjectImageModal(-1));
+    document.getElementById('btn-next-project-image')?.addEventListener('click', () => this.navigateProjectImageModal(1));
+    document.getElementById('btn-delete-project-image-modal')?.addEventListener('click', () => this.deleteCurrentPreviewImage());
+
+    document.addEventListener('keydown', (e) => {
+      const modal = document.getElementById('project-image-modal');
+      if (!modal || modal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') this.closeModal('project-image-modal');
+      if (e.key === 'ArrowLeft') this.navigateProjectImageModal(-1);
+      if (e.key === 'ArrowRight') this.navigateProjectImageModal(1);
+    });
+
     // Projects List Delegation
     document.getElementById('projects-list')?.addEventListener('click', (e) => {
       const card = e.target.closest('.project-card');
       if (card) {
+        if (this.selectedProjectId !== card.dataset.id) {
+          this.pendingTaskDraftImages = { task: [], pending: [] };
+        }
         this.selectedProjectId = card.dataset.id;
         this.projectTaskFilter = 'all';
         this.renderProjectsSection();
@@ -233,16 +254,71 @@ class InventoryApp {
         const deleteTaskBtn = e.target.closest('.btn-delete-project-task');
         if (deleteTaskBtn) return this.deleteProjectTask(deleteTaskBtn.dataset.projectId, deleteTaskBtn.dataset.taskId);
 
+        const attachTaskBtn = e.target.closest('.btn-attach-task-image');
+        if (attachTaskBtn) {
+          return this.openTaskImagePicker({
+            mode: 'task',
+            projectId: attachTaskBtn.dataset.projectId,
+            taskId: attachTaskBtn.dataset.taskId
+          });
+        }
+
+        const attachDraftBtn = e.target.closest('.btn-attach-draft-image');
+        if (attachDraftBtn) {
+          return this.openTaskImagePicker({
+            mode: 'draft',
+            formKey: attachDraftBtn.dataset.formKey
+          });
+        }
+
+        const removeDraftImgBtn = e.target.closest('.btn-remove-draft-image');
+        if (removeDraftImgBtn) {
+          return this.removeDraftTaskImage(removeDraftImgBtn.dataset.formKey, removeDraftImgBtn.dataset.imageId);
+        }
+
+        const removeTaskImgBtn = e.target.closest('.btn-remove-task-image');
+        if (removeTaskImgBtn) {
+          e.stopPropagation();
+          return this.deleteTaskImage(
+            removeTaskImgBtn.dataset.projectId,
+            removeTaskImgBtn.dataset.taskId,
+            removeTaskImgBtn.dataset.imageId
+          );
+        }
+
+        const openImgBtn = e.target.closest('.btn-open-task-image');
+        if (openImgBtn) {
+          return this.openProjectImageModal(
+            openImgBtn.dataset.projectId,
+            openImgBtn.dataset.taskId,
+            parseInt(openImgBtn.dataset.imageIndex, 10) || 0
+          );
+        }
+
         const saveNotesBtn = e.target.closest('#btn-save-project-notes');
         if (saveNotesBtn) return this.saveProjectRemainingNotes(saveNotesBtn.dataset.projectId, true);
       });
 
       projectDetailPanel.addEventListener('submit', (e) => {
         if (e.target.id === 'project-task-form') {
-          this.handleAddProjectTask(e, 'project-task-input', 'Tarefa adicionada ao projeto!');
+          this.handleAddProjectTask(e, 'project-task-input', 'Tarefa adicionada ao projeto!', 'task');
         } else if (e.target.id === 'project-pending-form') {
-          this.handleAddProjectTask(e, 'project-pending-input', 'Pendência adicionada em "O que ainda falta fazer"!');
+          this.handleAddProjectTask(e, 'project-pending-input', 'Pendência adicionada em "O que ainda falta fazer"!', 'pending');
         }
+      });
+
+      projectDetailPanel.addEventListener('paste', (e) => {
+        const targetId = e.target?.id;
+        if (targetId !== 'project-task-input' && targetId !== 'project-pending-input') return;
+        const items = Array.from(e.clipboardData?.items || []);
+        const imageFiles = items
+          .filter(item => item.type && item.type.startsWith('image/'))
+          .map(item => item.getAsFile())
+          .filter(Boolean);
+        if (imageFiles.length === 0) return;
+        e.preventDefault();
+        const formKey = targetId === 'project-pending-input' ? 'pending' : 'task';
+        this.processTaskImageFiles(imageFiles, { mode: 'draft', formKey });
       });
 
       projectDetailPanel.addEventListener('change', (e) => {
@@ -558,18 +634,25 @@ class InventoryApp {
   }
 
   saveData(syncToServer = true) {
-    localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(this.products));
-    localStorage.setItem(this.STORAGE_KEYS.SALES, JSON.stringify(this.sales));
-    localStorage.setItem(this.STORAGE_KEYS.RENTAL_PRODUCTS, JSON.stringify(this.rentalProducts));
-    localStorage.setItem(this.STORAGE_KEYS.RENTAL_LOSSES, JSON.stringify(this.rentalLosses));
-    localStorage.setItem(this.STORAGE_KEYS.RENTALS, JSON.stringify(this.rentals));
-    localStorage.setItem(this.STORAGE_KEYS.LOANS, JSON.stringify(this.loans));
-    localStorage.setItem(this.STORAGE_KEYS.WATCHLIST, JSON.stringify(this.watchlist));
-    localStorage.setItem(this.STORAGE_KEYS.PROJECTS, JSON.stringify(this.projects));
+    try {
+      localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(this.products));
+      localStorage.setItem(this.STORAGE_KEYS.SALES, JSON.stringify(this.sales));
+      localStorage.setItem(this.STORAGE_KEYS.RENTAL_PRODUCTS, JSON.stringify(this.rentalProducts));
+      localStorage.setItem(this.STORAGE_KEYS.RENTAL_LOSSES, JSON.stringify(this.rentalLosses));
+      localStorage.setItem(this.STORAGE_KEYS.RENTALS, JSON.stringify(this.rentals));
+      localStorage.setItem(this.STORAGE_KEYS.LOANS, JSON.stringify(this.loans));
+      localStorage.setItem(this.STORAGE_KEYS.WATCHLIST, JSON.stringify(this.watchlist));
+      localStorage.setItem(this.STORAGE_KEYS.PROJECTS, JSON.stringify(this.projects));
+    } catch (err) {
+      console.warn('[storage] Erro ao salvar dados localmente:', err);
+      this.showToast('Espaço local cheio! Remova algumas imagens antigas ou salve um backup.', 'error');
+      return false;
+    }
 
     if (syncToServer) {
       this.syncDataToServer();
     }
+    return true;
   }
 
   // ============ AUTHENTICATION & SERVER SYNC ============
@@ -1943,8 +2026,13 @@ class InventoryApp {
           <div class="project-task-content">
             <div class="project-task-title">${this.escapeHtml(task.title)}</div>
             ${task.done && task.completedAt ? `<div class="project-task-meta">Concluída em ${this.formatDate(task.completedAt)}</div>` : ''}
+            ${this.renderTaskImagesHtml(project.id, task)}
           </div>
           <div class="project-task-actions">
+            <button type="button" class="btn-icon attach btn-attach-task-image"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Anexar imagem">
+              <i data-lucide="image-plus" style="width:15px;height:15px;"></i>
+            </button>
             <button type="button" class="btn-icon edit btn-edit-project-task"
               data-project-id="${project.id}" data-task-id="${task.id}" title="Editar tarefa">
               <i data-lucide="edit-3" style="width:15px;height:15px;"></i>
@@ -1966,8 +2054,13 @@ class InventoryApp {
           </button>
           <div class="project-task-content">
             <div class="project-task-title">${this.escapeHtml(task.title)}</div>
+            ${this.renderTaskImagesHtml(project.id, task)}
           </div>
           <div class="project-task-actions">
+            <button type="button" class="btn-icon attach btn-attach-task-image"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Anexar imagem">
+              <i data-lucide="image-plus" style="width:15px;height:15px;"></i>
+            </button>
             <button type="button" class="btn-icon delete btn-delete-project-task"
               data-project-id="${project.id}" data-task-id="${task.id}" title="Remover pendência">
               <i data-lucide="trash-2" style="width:15px;height:15px;"></i>
@@ -2027,13 +2120,19 @@ class InventoryApp {
             <span class="badge badge-secondary">${stats.done}/${stats.total}</span>
           </div>
 
-          <form id="project-task-form" class="project-inline-form">
-            <input type="text" id="project-task-input" class="form-input" placeholder="Nova tarefa..." required>
-            <button type="submit" class="btn btn-primary btn-sm">
-              <i data-lucide="plus"></i>
-              Adicionar
-            </button>
-          </form>
+          <div class="project-inline-form-wrap">
+            <form id="project-task-form" class="project-inline-form">
+              <input type="text" id="project-task-input" class="form-input" placeholder="Nova tarefa... (ou cole uma imagem)" required>
+              <button type="button" class="btn btn-secondary btn-sm project-image-attach-btn btn-attach-draft-image" data-form-key="task" title="Anexar imagem à nova tarefa">
+                <i data-lucide="image-plus"></i>
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm">
+                <i data-lucide="plus"></i>
+                Adicionar
+              </button>
+            </form>
+            <div id="project-task-draft-images" class="project-draft-images ${this.pendingTaskDraftImages.task.length ? '' : 'hidden'}"></div>
+          </div>
 
           <div class="project-task-tabs">
             <button type="button" class="project-task-tab ${this.projectTaskFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (${stats.total})</button>
@@ -2057,13 +2156,19 @@ class InventoryApp {
             </span>
           </div>
 
-          <form id="project-pending-form" class="project-inline-form">
-            <input type="text" id="project-pending-input" class="form-input" placeholder="Adicionar algo que ainda falta fazer..." required>
-            <button type="submit" class="btn btn-secondary btn-sm">
-              <i data-lucide="plus"></i>
-              Incluir
-            </button>
-          </form>
+          <div class="project-inline-form-wrap">
+            <form id="project-pending-form" class="project-inline-form">
+              <input type="text" id="project-pending-input" class="form-input" placeholder="Adicionar algo que ainda falta fazer..." required>
+              <button type="button" class="btn btn-secondary btn-sm project-image-attach-btn btn-attach-draft-image" data-form-key="pending" title="Anexar imagem à pendência">
+                <i data-lucide="image-plus"></i>
+              </button>
+              <button type="submit" class="btn btn-secondary btn-sm">
+                <i data-lucide="plus"></i>
+                Incluir
+              </button>
+            </form>
+            <div id="project-pending-draft-images" class="project-draft-images ${this.pendingTaskDraftImages.pending.length ? '' : 'hidden'}"></div>
+          </div>
 
           <div id="project-pending-list" class="project-pending-list">
             ${pendingHtml}
@@ -2085,6 +2190,8 @@ class InventoryApp {
 
     const notesEl = document.getElementById('project-remaining-notes');
     if (notesEl) notesEl.value = project.remainingNotes || '';
+    this.renderTaskDraftImages('task');
+    this.renderTaskDraftImages('pending');
     this.refreshIcons();
   }
 
@@ -2224,7 +2331,7 @@ class InventoryApp {
     this.showToast('Status do projeto atualizado!', 'success');
   }
 
-  handleAddProjectTask(e, inputId, successMsg) {
+  handleAddProjectTask(e, inputId, successMsg, formKey = 'task') {
     e.preventDefault();
     const project = this.projects.find(p => p.id === this.selectedProjectId);
     if (!project) return;
@@ -2233,18 +2340,31 @@ class InventoryApp {
     const taskTitle = input?.value.trim();
     if (!taskTitle) return;
 
+    const draftImages = Array.isArray(this.pendingTaskDraftImages[formKey])
+      ? [...this.pendingTaskDraftImages[formKey]]
+      : [];
+
     if (!Array.isArray(project.tasks)) project.tasks = [];
     const now = new Date().toISOString();
-    project.tasks.push({
+    const newTask = {
       id: this.generateId(),
       title: taskTitle,
       done: false,
+      images: draftImages,
       createdAt: now,
       completedAt: null
-    });
+    };
+    project.tasks.push(newTask);
+    const prevUpdatedAt = project.updatedAt;
     project.updatedAt = now;
 
-    this.saveData();
+    if (!this.saveData()) {
+      project.tasks.pop();
+      project.updatedAt = prevUpdatedAt;
+      return;
+    }
+
+    this.pendingTaskDraftImages[formKey] = [];
     this.renderProjectsSection();
     this.showToast(successMsg, 'success');
     setTimeout(() => document.getElementById(inputId)?.focus(), 30);
@@ -2311,6 +2431,312 @@ class InventoryApp {
     if (showFeedback) {
       this.showToast('Notas do que ainda falta fazer salvas!', 'success');
     }
+  }
+
+  isSafeImageDataUrl(value) {
+    return typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
+  }
+
+  getTaskImages(task) {
+    if (!Array.isArray(task?.images)) return [];
+    return task.images.filter(img => img && this.isSafeImageDataUrl(img.dataUrl));
+  }
+
+  renderTaskImagesHtml(projectId, task) {
+    const images = this.getTaskImages(task);
+    if (images.length === 0) return '';
+
+    const thumbs = images.map((img, idx) => `
+      <div class="project-task-thumb">
+        <button type="button" class="project-task-thumb-btn btn-open-task-image"
+          data-project-id="${projectId}" data-task-id="${task.id}" data-image-index="${idx}"
+          title="Ver imagem: ${this.escapeHtml(img.name || 'imagem')}">
+          <img src="${img.dataUrl}" alt="${this.escapeHtml(img.name || 'Imagem da tarefa')}" loading="lazy">
+        </button>
+        <button type="button" class="project-task-thumb-remove btn-remove-task-image"
+          data-project-id="${projectId}" data-task-id="${task.id}" data-image-id="${img.id}"
+          title="Remover imagem">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    `).join('');
+
+    return `<div class="project-task-images">${thumbs}</div>`;
+  }
+
+  renderTaskDraftImages(formKey) {
+    const containerId = formKey === 'pending' ? 'project-pending-draft-images' : 'project-task-draft-images';
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const images = this.pendingTaskDraftImages[formKey] || [];
+    if (images.length === 0) {
+      container.innerHTML = '';
+      container.classList.add('hidden');
+      return;
+    }
+
+    container.classList.remove('hidden');
+    container.innerHTML = images.map(img => `
+      <div class="project-task-thumb" title="${this.escapeHtml(img.name || 'Imagem anexada')}">
+        <img src="${img.dataUrl}" alt="${this.escapeHtml(img.name || 'Prévia da imagem')}">
+        <button type="button" class="project-task-thumb-remove btn-remove-draft-image"
+          data-form-key="${formKey}" data-image-id="${img.id}" title="Remover imagem">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    `).join('');
+    this.refreshIcons();
+  }
+
+  openTaskImagePicker(target) {
+    this.taskImageTarget = target;
+    const input = document.getElementById('project-task-image-input');
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }
+
+  handleTaskImageInputChange(e) {
+    const files = Array.from(e.target.files || []);
+    const target = this.taskImageTarget;
+    e.target.value = '';
+    this.taskImageTarget = null;
+    if (!files.length || !target) return;
+    this.processTaskImageFiles(files, target);
+  }
+
+  async processTaskImageFiles(files, target) {
+    const MAX_IMAGES_PER_TASK = 10;
+    const imageFiles = files.filter(f => f && f.type && f.type.startsWith('image/'));
+    if (imageFiles.length === 0) {
+      this.showToast('Selecione apenas arquivos de imagem.', 'warning');
+      return;
+    }
+
+    let currentCount = 0;
+    if (target.mode === 'task') {
+      const project = this.projects.find(p => p.id === target.projectId);
+      const task = project?.tasks?.find(t => t.id === target.taskId);
+      if (!task) return;
+      currentCount = this.getTaskImages(task).length;
+    } else {
+      currentCount = (this.pendingTaskDraftImages[target.formKey] || []).length;
+    }
+
+    const availableSlots = MAX_IMAGES_PER_TASK - currentCount;
+    if (availableSlots <= 0) {
+      this.showToast(`Limite de ${MAX_IMAGES_PER_TASK} imagens por tarefa atingido.`, 'warning');
+      return;
+    }
+
+    const selectedFiles = imageFiles.slice(0, availableSlots);
+    if (imageFiles.length > availableSlots) {
+      this.showToast(`Apenas ${availableSlots} imagem(ns) foram adicionadas (limite de ${MAX_IMAGES_PER_TASK} por tarefa).`, 'warning');
+    }
+
+    const processed = [];
+    for (const file of selectedFiles) {
+      try {
+        const compressed = await this.readAndCompressImage(file);
+        processed.push(compressed);
+      } catch (err) {
+        this.showToast(err.message || `Não foi possível processar "${file.name}".`, 'error');
+      }
+    }
+
+    if (processed.length === 0) return;
+
+    if (target.mode === 'draft') {
+      const key = target.formKey === 'pending' ? 'pending' : 'task';
+      this.pendingTaskDraftImages[key] = [...(this.pendingTaskDraftImages[key] || []), ...processed];
+      this.renderTaskDraftImages(key);
+      this.showToast(
+        processed.length === 1 ? 'Imagem pronta para anexar à tarefa!' : `${processed.length} imagens prontas para anexar!`,
+        'success'
+      );
+      return;
+    }
+
+    const project = this.projects.find(p => p.id === target.projectId);
+    const task = project?.tasks?.find(t => t.id === target.taskId);
+    if (!project || !task) return;
+
+    if (!Array.isArray(task.images)) task.images = [];
+    const prevImages = [...task.images];
+    const prevUpdatedAt = project.updatedAt;
+    task.images.push(...processed);
+    project.updatedAt = new Date().toISOString();
+
+    if (!this.saveData()) {
+      task.images = prevImages;
+      project.updatedAt = prevUpdatedAt;
+      return;
+    }
+
+    this.renderProjectsSection();
+    this.showToast(
+      processed.length === 1 ? 'Imagem adicionada à tarefa!' : `${processed.length} imagens adicionadas à tarefa!`,
+      'success'
+    );
+  }
+
+  readAndCompressImage(file) {
+    const MAX_RAW_BYTES = 10 * 1024 * 1024;
+    if (file.size > MAX_RAW_BYTES) {
+      return Promise.reject(new Error(`A imagem "${file.name}" excede 10 MB.`));
+    }
+
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(`Erro ao ler "${file.name}".`));
+      reader.onload = () => {
+        const originalDataUrl = reader.result;
+        if (file.type === 'image/gif' && file.size <= 600 * 1024) {
+          return resolve({
+            id: this.generateId(),
+            name: file.name || 'imagem.gif',
+            dataUrl: originalDataUrl,
+            addedAt: new Date().toISOString()
+          });
+        }
+
+        const img = new Image();
+        img.onerror = () => reject(new Error(`Formato de imagem inválido: "${file.name}".`));
+        img.onload = () => {
+          const MAX_SIDE = 1280;
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+          if (width > MAX_SIDE || height > MAX_SIDE) {
+            const ratio = Math.min(MAX_SIDE / width, MAX_SIDE / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let outDataUrl = canvas.toDataURL('image/webp', 0.78);
+          let ext = 'webp';
+          if (!outDataUrl.startsWith('data:image/webp')) {
+            outDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            ext = 'jpg';
+          }
+
+          const baseName = (file.name || 'imagem').replace(/\.[^.]+$/, '');
+          resolve({
+            id: this.generateId(),
+            name: `${baseName}.${ext}`,
+            dataUrl: outDataUrl,
+            addedAt: new Date().toISOString()
+          });
+        };
+        img.src = originalDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  removeDraftTaskImage(formKey, imageId) {
+    const key = formKey === 'pending' ? 'pending' : 'task';
+    this.pendingTaskDraftImages[key] = (this.pendingTaskDraftImages[key] || []).filter(img => img.id !== imageId);
+    this.renderTaskDraftImages(key);
+  }
+
+  deleteTaskImage(projectId, taskId, imageId) {
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    if (!project || !task || !Array.isArray(task.images)) return;
+
+    task.images = task.images.filter(img => img.id !== imageId);
+    project.updatedAt = new Date().toISOString();
+    this.saveData();
+    this.renderProjectsSection();
+    this.showToast('Imagem removida da tarefa.', 'warning');
+  }
+
+  openProjectImageModal(projectId, taskId, imageIndex = 0) {
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    const images = this.getTaskImages(task);
+    if (!project || !task || images.length === 0) return;
+
+    const safeIndex = Math.max(0, Math.min(imageIndex, images.length - 1));
+    this.imagePreviewState = { projectId, taskId, imageIndex: safeIndex };
+    this.updateProjectImageModal();
+    document.getElementById('project-image-modal')?.classList.remove('hidden');
+    this.refreshIcons();
+  }
+
+  updateProjectImageModal() {
+    if (!this.imagePreviewState) return;
+    const { projectId, taskId, imageIndex } = this.imagePreviewState;
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    const images = this.getTaskImages(task);
+
+    if (!task || images.length === 0) {
+      this.closeModal('project-image-modal');
+      this.imagePreviewState = null;
+      return;
+    }
+
+    const safeIndex = Math.max(0, Math.min(imageIndex, images.length - 1));
+    this.imagePreviewState.imageIndex = safeIndex;
+    const img = images[safeIndex];
+
+    const titleEl = document.getElementById('project-image-modal-title');
+    const counterEl = document.getElementById('project-image-modal-counter');
+    const previewEl = document.getElementById('project-image-preview');
+    const metaEl = document.getElementById('project-image-modal-meta');
+    const downloadEl = document.getElementById('btn-download-project-image');
+    const prevBtn = document.getElementById('btn-prev-project-image');
+    const nextBtn = document.getElementById('btn-next-project-image');
+
+    if (titleEl) titleEl.textContent = task.title;
+    if (counterEl) counterEl.textContent = `Imagem ${safeIndex + 1} de ${images.length}`;
+    if (previewEl) {
+      previewEl.src = img.dataUrl;
+      previewEl.alt = img.name || task.title;
+    }
+    if (metaEl) {
+      const dateStr = img.addedAt ? ` • Adicionada em ${this.formatDate(img.addedAt)}` : '';
+      metaEl.textContent = `${img.name || 'imagem'}${dateStr}`;
+    }
+    if (downloadEl) {
+      downloadEl.href = img.dataUrl;
+      downloadEl.download = img.name || 'imagem.webp';
+    }
+    if (prevBtn) prevBtn.disabled = images.length <= 1;
+    if (nextBtn) nextBtn.disabled = images.length <= 1;
+  }
+
+  navigateProjectImageModal(delta) {
+    if (!this.imagePreviewState) return;
+    const { projectId, taskId, imageIndex } = this.imagePreviewState;
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    const images = this.getTaskImages(task);
+    if (images.length <= 1) return;
+
+    this.imagePreviewState.imageIndex = (imageIndex + delta + images.length) % images.length;
+    this.updateProjectImageModal();
+  }
+
+  deleteCurrentPreviewImage() {
+    if (!this.imagePreviewState) return;
+    const { projectId, taskId, imageIndex } = this.imagePreviewState;
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    const images = this.getTaskImages(task);
+    const img = images[imageIndex];
+    if (!img) return;
+
+    this.deleteTaskImage(projectId, taskId, img.id);
+    this.updateProjectImageModal();
   }
 
   // ============ ACCESS DATA & REFUNDS ============

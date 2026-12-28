@@ -1491,6 +1491,48 @@
         </div>
     </div>
 
+    <!-- Project Task Image Input (hidden) -->
+    <input type="file" id="project-task-image-input" accept="image/*" multiple style="display:none;">
+
+    <!-- Project Task Image Preview Modal -->
+    <div id="project-image-modal" class="modal-overlay hidden">
+        <div class="modal-content project-image-modal-content">
+            <div class="modal-header">
+                <div class="project-image-modal-heading">
+                    <h2 id="project-image-modal-title">Imagem da Tarefa</h2>
+                    <span id="project-image-modal-counter" class="text-xs text-muted"></span>
+                </div>
+                <button class="btn-close-modal" id="btn-close-project-image-modal" title="Fechar">
+                    <i data-lucide="x"></i>
+                </button>
+            </div>
+            <div class="modal-body project-image-modal-body">
+                <button type="button" class="btn-icon project-image-nav prev" id="btn-prev-project-image" title="Imagem anterior">
+                    <i data-lucide="chevron-left"></i>
+                </button>
+                <div class="project-image-stage">
+                    <img id="project-image-preview" src="" alt="Imagem anexada à tarefa">
+                </div>
+                <button type="button" class="btn-icon project-image-nav next" id="btn-next-project-image" title="Próxima imagem">
+                    <i data-lucide="chevron-right"></i>
+                </button>
+            </div>
+            <div class="modal-footer project-image-modal-footer">
+                <span id="project-image-modal-meta" class="text-xs text-muted"></span>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <a id="btn-download-project-image" class="btn btn-secondary btn-sm" download="imagem.webp" href="#">
+                        <i data-lucide="download"></i>
+                        Baixar
+                    </a>
+                    <button type="button" class="btn btn-danger btn-sm" id="btn-delete-project-image-modal">
+                        <i data-lucide="trash-2"></i>
+                        Remover imagem
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Supabase Status Modal -->
     <div id="server-config-modal" class="modal-overlay hidden">
         <div class="modal-content modal-sm">
