@@ -248,6 +248,9 @@ class InventoryApp {
         const toggleTaskBtn = e.target.closest('.btn-toggle-project-task');
         if (toggleTaskBtn) return this.toggleProjectTask(toggleTaskBtn.dataset.projectId, toggleTaskBtn.dataset.taskId);
 
+        const copyTaskBtn = e.target.closest('.btn-copy-project-task');
+        if (copyTaskBtn) return this.copyProjectTask(copyTaskBtn.dataset.projectId, copyTaskBtn.dataset.taskId);
+
         const editTaskBtn = e.target.closest('.btn-edit-project-task');
         if (editTaskBtn) return this.editProjectTask(editTaskBtn.dataset.projectId, editTaskBtn.dataset.taskId);
 
@@ -2009,6 +2012,10 @@ class InventoryApp {
             ${this.renderTaskImagesHtml(project.id, task)}
           </div>
           <div class="project-task-actions">
+            <button type="button" class="btn-icon btn-copy-project-task"
+              data-project-id="${project.id}" data-task-id="${task.id}" title="Copiar tarefa" aria-label="Copiar tarefa">
+              <i data-lucide="copy" style="width:15px;height:15px;"></i>
+            </button>
             <button type="button" class="btn-icon attach btn-attach-task-image"
               data-project-id="${project.id}" data-task-id="${task.id}" title="Anexar imagem">
               <i data-lucide="image-plus" style="width:15px;height:15px;"></i>
@@ -2326,6 +2333,56 @@ class InventoryApp {
   getTaskImages(task) {
     if (!Array.isArray(task?.images)) return [];
     return task.images.filter(img => img && this.isSafeImageDataUrl(img.dataUrl));
+  }
+
+  async copyProjectTask(projectId, taskId) {
+    const project = this.projects.find(p => p.id === projectId);
+    const task = project?.tasks?.find(t => t.id === taskId);
+    if (!task) return;
+
+    const images = this.getTaskImages(task);
+    try {
+      if (!images.length) {
+        await navigator.clipboard.writeText(task.title);
+      } else {
+        if (!navigator.clipboard?.write || !window.ClipboardItem) {
+          return this.showToast('Este navegador não permite copiar imagens da tarefa.', 'warning');
+        }
+        const html = `<p>${this.escapeHtml(task.title)}</p>` +
+          images.map(img => `<p><img src="${img.dataUrl}"></p>`).join('');
+        // Inicia a cópia durante o clique, mesmo que a conversão ainda esteja em andamento.
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([task.title], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'image/png': this.taskImagesToPng(images)
+        })]);
+      }
+      this.showToast(images.length ? 'Tarefa e imagens copiadas!' : 'Tarefa copiada!', 'success');
+    } catch {
+      this.showToast('Não foi possível copiar a tarefa. Verifique a permissão da área de transferência.', 'error');
+    }
+  }
+
+  async taskImagesToPng(images) {
+    // Aplicativos que aceitam apenas uma imagem recebem os anexos empilhados.
+    const decoded = await Promise.all(images.map(async ({ dataUrl }) => {
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      return img;
+    }));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(...decoded.map(img => img.naturalWidth));
+    canvas.height = decoded.reduce((sum, img) => sum + img.naturalHeight, 0);
+    const ctx = canvas.getContext('2d');
+    let y = 0;
+    for (const img of decoded) {
+      ctx.drawImage(img, 0, y);
+      y += img.naturalHeight;
+    }
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Falha ao gerar PNG')), 'image/png');
+    });
   }
 
   renderTaskImagesHtml(projectId, task) {
